@@ -43,7 +43,7 @@ public class ProgramController {
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content)
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
     public ResponseEntity<List<ProgramResponseDao>> getAllPrograms(
             @RequestParam(required = false) LifecycleStatus status) {
         log.info("Retrieving all programs");
@@ -59,7 +59,7 @@ public class ProgramController {
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
             @ApiResponse(responseCode = "404", description = "Program not found", content = @Content)
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
     public ResponseEntity<ProgramResponseDao> getProgramById(@PathVariable UUID programId) {
         log.info("Retrieving program [{}]", programId);
         return ResponseEntity.ok(programService.getProgramById(programId));
@@ -144,7 +144,7 @@ public class ProgramController {
             @ApiResponse(responseCode = "403", description = "Caller is a STUDENT", content = @Content),
             @ApiResponse(responseCode = "404", description = "Program not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<StudentResponseDao>> getParticipants(
             @PathVariable UUID programId,
             @RequestParam(required = false) UUID cohortId,

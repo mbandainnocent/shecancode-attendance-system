@@ -96,6 +96,16 @@ public class ActivationService {
     }
 
     @Transactional
+    public void sendFinanceInvitation(AppUser user) {
+        ActivationToken token = issueFreshToken(user);
+        emailService.sendFinanceInvitation(
+                user.getUsername(),
+                user.getFullName(),
+                buildActivationUrl(token.getToken()),
+                token.getExpiresAt());
+    }
+
+    @Transactional
     public AuthResponse activate(ActivateAccountRequest request) {
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new ActivationTokenException("Password and confirmation do not match.");
@@ -154,6 +164,8 @@ public class ActivationService {
             Student student = studentRepository.findByEmail(email)
                     .orElseThrow(() -> new ActivationTokenException("No student enrolment found for this email."));
             sendStudentInvitation(user, student);
+        } else if (user.getRole() == Role.FINANCE) {
+            sendFinanceInvitation(user);
         } else {
             sendTrainerInvitation(user);
         }

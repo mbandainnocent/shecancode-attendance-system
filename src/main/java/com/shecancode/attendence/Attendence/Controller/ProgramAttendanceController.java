@@ -37,7 +37,7 @@ public class ProgramAttendanceController {
             @ApiResponse(responseCode = "403", description = "Caller is a STUDENT", content = @Content),
             @ApiResponse(responseCode = "404", description = "Program or cohort not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<AttendanceReportResponse> getProgramAttendance(
             @PathVariable UUID programId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

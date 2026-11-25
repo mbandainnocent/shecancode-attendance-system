@@ -19,7 +19,10 @@ spring:
 
   sql:
     init:
-      mode: always
+      # WARNING: schema.sql DROPS AND RECREATES every table, then data.sql seeds demo
+      # rows (incl. a default admin). "always" is for local dev only. In production set
+      # SQL_INIT_MODE=never after the very first boot, or every restart wipes all data.
+      mode: ${SQL_INIT_MODE:always}
 
   servlet:
     multipart:
@@ -46,7 +49,9 @@ app:
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
   name: SheCanCODE
   jwt:
-    secret: change-this-to-a-long-secure-secret-key-at-least-32-bytes
+    # Must equal the stipend service's APP_JWT_SECRET (it validates these tokens).
+    # The default is for local development only; always set it in production.
+    secret: ${APP_JWT_SECRET:change-this-to-a-long-secure-secret-key-at-least-32-bytes}
     # Access token: short-lived, sent on every request.
     access-token-expiration-ms: ${APP_JWT_ACCESS_TOKEN_EXPIRATION_MS:900000}
     # Refresh token: long-lived, only sent to POST /api/v1/auth/refresh. Single-use
@@ -74,7 +79,8 @@ app:
     resend-cooldown-seconds: ${ACTIVATION_RESEND_COOLDOWN_SECONDS:60}
 
 server:
-  port: 8081
+  # Railway (and most PaaS hosts) inject PORT; fall back to 8081 locally.
+  port: ${PORT:8081}
   # Railway (and most PaaS proxies) terminate TLS and forward requests to the
   # app over plain HTTP, setting X-Forwarded-Proto: https. Honoring these headers
   # makes Spring/springdoc generate https:// URLs (e.g. the Swagger "servers"

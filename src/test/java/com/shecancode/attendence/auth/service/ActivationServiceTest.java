@@ -182,6 +182,25 @@ class ActivationServiceTest {
     }
 
     @Test
+    void resend_sendsFinanceInvitation_forFinanceUser() {
+        AppUser finance = AppUser.builder()
+                .username("alice@example.com").role(Role.FINANCE)
+                .enabled(false).accountStatus(AccountStatus.INVITED).build();
+        ActivationToken oldToken = tokenFor(finance, Instant.now().plus(1, ChronoUnit.HOURS), null);
+        oldToken.setCreatedAt(Instant.now().minus(1, ChronoUnit.HOURS)); // past cooldown
+
+        when(userRepository.findByUsername("alice@example.com")).thenReturn(Optional.of(finance));
+        when(tokenRepository.findFirstByUserOrderByCreatedAtDesc(finance)).thenReturn(Optional.of(oldToken));
+        when(tokenRepository.findByUserAndUsedAtIsNull(finance)).thenReturn(List.of(oldToken));
+        when(tokenRepository.save(any(ActivationToken.class))).thenAnswer(i -> i.getArguments()[0]);
+
+        activationService.resendActivation("alice@example.com");
+
+        verify(emailService, times(1)).sendFinanceInvitation(eq("alice@example.com"), any(), anyString(), any());
+        verify(emailService, never()).sendTrainerInvitation(any(), any(), any(), any());
+    }
+
+    @Test
     void resend_alreadyActivated_throws() {
         AppUser trainer = AppUser.builder()
                 .username("jane@example.com").role(Role.TRAINER).enabled(true).build();

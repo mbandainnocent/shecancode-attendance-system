@@ -56,7 +56,7 @@ public class AttendanceRecordController {
     @Operation(summary = "List absence alerts (ADMIN or TRAINER)",
             description = "Alerts raised when a student reaches 3 absences in a row or 3 in total. " +
                     "Defaults to ACTIVE alerts across all cohorts; filter with cohortId and status.")
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<AttendanceAlertResponse>> getAlerts(
             @RequestParam(required = false) UUID cohortId,
             @RequestParam(defaultValue = "ACTIVE") AlertStatus status) {

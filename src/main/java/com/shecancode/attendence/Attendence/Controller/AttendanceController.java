@@ -93,7 +93,7 @@ public class AttendanceController {
     @GetMapping("/sessions/{date}")
     @Operation(summary = "Get the register for a date (ADMIN or TRAINER)",
             description = "Lists every enrolled student with their status for the date; students not marked yet have a null status.")
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<CohortRegisterResponse> getRegister(
             @PathVariable UUID programId,
             @PathVariable UUID cohortId,
@@ -113,7 +113,7 @@ public class AttendanceController {
             @ApiResponse(responseCode = "403", description = "Caller is a STUDENT", content = @Content),
             @ApiResponse(responseCode = "404", description = "Cohort not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<AttendanceReportResponse> getCohortAttendance(
             @PathVariable UUID programId,
             @PathVariable UUID cohortId,
@@ -128,7 +128,7 @@ public class AttendanceController {
     @GetMapping("/summary")
     @Operation(summary = "Cohort attendance summary (ADMIN or TRAINER)",
             description = "Attendance percentage, color, consecutive absences and active alerts for every enrolled student.")
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<CohortAttendanceSummaryResponse> getSummary(
             @PathVariable UUID programId,
             @PathVariable UUID cohortId) {
@@ -139,7 +139,7 @@ public class AttendanceController {
     @GetMapping("/students/{studentId}")
     @Operation(summary = "A student's attendance history (ADMIN or TRAINER)",
             description = "Every recorded session for the student, newest first, with their current score.")
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<StudentAttendanceHistoryResponse> getStudentHistory(
             @PathVariable UUID programId,
             @PathVariable UUID cohortId,

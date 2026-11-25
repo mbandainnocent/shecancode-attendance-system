@@ -6,7 +6,7 @@ services:
     container_name: shecancode-postgres
     ports:
       # host 5433 -> container 5432 (host 5432 is taken by a local PostgreSQL 16 install)
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-shecancode}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -41,7 +41,7 @@ services:
     image: confluentinc/cp-kafka:7.4.0
     container_name: shecancode-kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     depends_on:
       zookeeper:
         condition: service_healthy
@@ -72,7 +72,7 @@ services:
       dockerfile: Dockerfile
     container_name: shecancode-attendance-app
     ports:
-      - "8085:8081"
+      - "127.0.0.1:8085:8081"
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,7 +82,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-shecancode}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-password}
-      APP_JWT_SECRET: change-this-to-a-long-secure-secret-key-at-least-32-bytes
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-change-this-to-a-long-secure-secret-key-at-least-32-bytes}
+      SQL_INIT_MODE: ${SQL_INIT_MODE:-always}
       APP_JWT_ACCESS_TOKEN_EXPIRATION_MS: 900000
       APP_JWT_REFRESH_TOKEN_EXPIRATION_MS: 604800000
       BREVO_API_KEY: ${BREVO_API_KEY:?set BREVO_API_KEY in a local .env file (gitignored), not here}
@@ -102,4 +103,5 @@ volumes:
 
 networks:
   shecancode-network:
+    name: shecancode-network
     driver: bridge

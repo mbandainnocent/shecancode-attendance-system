@@ -96,7 +96,7 @@ public class StudentController {
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is a STUDENT (not permitted)", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<PageResponse<StudentResponseDao>> getAllStudents(
             @RequestParam(required = false) UUID programId,
             @RequestParam(required = false) UUID cohortId,
@@ -116,7 +116,7 @@ public class StudentController {
             @ApiResponse(responseCode = "403", description = "Caller is a STUDENT (not permitted)", content = @Content),
             @ApiResponse(responseCode = "404", description = "Student not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<StudentDetailResponse> getStudent(@PathVariable UUID studentId) {
         return ResponseEntity.ok(lifeCycleService.getStudent(studentId));
     }

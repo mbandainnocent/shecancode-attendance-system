@@ -163,6 +163,7 @@ private final JwtAuthenticationFilter jwtAuthFilter;
                         .requestMatchers("/api/v1/cohorts/**").hasRole("ADMIN")
 
                         .requestMatchers("/api/v1/trainers/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/finance-users/**").hasRole("ADMIN")
 
                         // Student self-service (own profile) MUST come before the broader
                         // "/students/**" staff rules, otherwise first-match wins and a STUDENT
@@ -173,19 +174,26 @@ private final JwtAuthenticationFilter jwtAuthFilter;
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/students/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/students/lifecycle/**").hasRole("ADMIN")
 
+                        // FINANCE is read-only: it may view students and attendance (GET) but
+                        // never records attendance or adds/changes students.
                         .requestMatchers(HttpMethod.GET, "/api/v1/students/**")
-                        .hasAnyRole("ADMIN", "TRAINER")
+                        .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
 
                         // Attendance rules MUST come before the broad "/api/v1/programs/**" ADMIN rule,
                         // otherwise first-match wins and TRAINER is wrongly blocked (403) here.
                         .requestMatchers(HttpMethod.PUT, "/api/v1/programs/*/cohorts/*/attendance/**")
                         .hasAnyRole("ADMIN", "TRAINER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/programs/*/cohorts/*/attendance/**")
-                        .hasAnyRole("ADMIN", "TRAINER")
+                        .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/attendance/**")
+                        .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
                         .requestMatchers("/api/v1/attendance/**").hasAnyRole("ADMIN", "TRAINER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/programs/*/attendance", "/api/v1/programs/*/participants")
-                        .hasAnyRole("ADMIN", "TRAINER")
+                        .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
 
+                        // FINANCE needs to browse programs to reach cohort attendance.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/programs", "/api/v1/programs/*")
+                        .hasAnyRole("ADMIN", "FINANCE")
                         .requestMatchers("/api/v1/programs/**").hasRole("ADMIN")
 
                         // Every role manages its own bio/profile picture; must precede the
