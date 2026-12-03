@@ -49,7 +49,7 @@ public class AttendanceAlertService {
         List<AttendanceAlert> raised = new ArrayList<>();
         sync(AlertType.CONSECUTIVE_ABSENCES, score.consecutiveAbsences(), student, session, recorder)
                 .ifPresent(raised::add);
-        sync(AlertType.TOTAL_ABSENCES, score.totalAbsences(), student, session, recorder)
+        sync(AlertType.TOTAL_ABSENCES, score.effectiveAbsences(), student, session, recorder)
                 .ifPresent(raised::add);
 
         if (!raised.isEmpty()) {

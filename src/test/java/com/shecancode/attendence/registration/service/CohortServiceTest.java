@@ -33,6 +33,12 @@ class CohortServiceTest {
     @Mock
     private ProgramRepository programRepository;
 
+    @Mock
+    private com.shecancode.attendence.registration.Repository.StudentRepository studentRepository;
+
+    @Mock
+    private StudentSyncPublisher syncPublisher;
+
     @InjectMocks
     private CohortService cohortService;
 

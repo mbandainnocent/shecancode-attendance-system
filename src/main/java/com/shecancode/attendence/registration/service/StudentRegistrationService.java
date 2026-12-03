@@ -1,8 +1,6 @@
 package com.shecancode.attendence.registration.service;
 
 import com.shecancode.attendence.registration.Model.Student;
-import com.shecancode.attendence.Attendence.Event.OutboxEventFactory;
-import com.shecancode.attendence.Attendence.Event.OutboxRepository;
 import com.shecancode.attendence.auth.util.EmailUtils;
 import com.shecancode.attendence.auth.model.AccountStatus;
 import com.shecancode.attendence.auth.model.AppUser;
@@ -33,6 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Slf4j
@@ -40,8 +40,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StudentRegistrationService {
 
-    private final OutboxRepository outboxRepository;
-    private final OutboxEventFactory outboxEventFactory;
     private final StudentRepository studentRepository;
     private final CohortRepository cohortRepository;
     private final ProgramRepository programsRepository;
@@ -49,6 +47,8 @@ public class StudentRegistrationService {
     private final ActivationService activationService;
     private final StudentProfileRepository profileRepository;
     private final StudentProfileService profileService;
+    private final StudentSyncPublisher syncPublisher;
+    private final Clock clock;
 
     /**
      * Admin enrolment: creates a disabled login account (username = email, role STUDENT,
@@ -89,6 +89,10 @@ public class StudentRegistrationService {
                     + " is closed; reopen it to add students.");
         }
 
+        CohortGroupService.Placement placement =
+                CohortGroupService.resolvePlacement(cohort, request.getGroupId(), request.getTrackId());
+        LocalDate enrolledOn = enrolmentStart(cohort, request.getEnrolledOn());
+
         AppUser user = AppUser.builder()
                 .username(email)
                 .password(null)
@@ -104,12 +108,15 @@ public class StudentRegistrationService {
                 .cohort(cohort)
                 .program(program)
                 .status(Status.PENDING)
+                .group(placement.group())
+                .track(placement.track())
+                .enrolledOn(enrolledOn)
                 .user(user)
                 .build();
         Student savedStudent = studentRepository.save(student);
 
         activationService.sendStudentInvitation(user, savedStudent);
-        outboxRepository.save(outboxEventFactory.createStudentRegisteredEvent(savedStudent));
+        syncPublisher.studentChanged(savedStudent);
 
         log.info("Student invited (pending activation): {} into {} / {}",
                 LoggingUtils.sanitizeForLogging(email),
@@ -142,7 +149,10 @@ public class StudentRegistrationService {
         }
 
         log.info("Student [{}] saved their profile", LoggingUtils.sanitizeForLogging(email));
-        return StudentMapper.toDTO(studentRepository.save(student), profile);
+        Student saved = studentRepository.save(student);
+        // The stipend service gets the student's name from here.
+        syncPublisher.studentChanged(saved);
+        return StudentMapper.toDTO(saved, profile);
     }
 
     @Transactional(readOnly = true)
@@ -150,6 +160,21 @@ public class StudentRegistrationService {
         Student student = studentRepository.findByEmail(email)
                 .orElseThrow(() -> new StudentNotFoundException("No student found for [" + LoggingUtils.sanitizeForLogging(email) + "]."));
         return StudentMapper.toDTO(student, profileRepository.findByStudent_Id(student.getId()).orElse(null));
+    }
+
+    /** Defaults to today, or the cohort start if that is later; must lie within the cohort's dates. */
+    private LocalDate enrolmentStart(Cohort cohort, LocalDate requested) {
+        LocalDate enrolledOn = requested;
+        if (enrolledOn == null) {
+            LocalDate today = LocalDate.now(clock);
+            enrolledOn = cohort.getStartDate() != null && cohort.getStartDate().isAfter(today) ? cohort.getStartDate() : today;
+        }
+        if ((cohort.getStartDate() != null && enrolledOn.isBefore(cohort.getStartDate()))
+                || (cohort.getEndDate() != null && enrolledOn.isAfter(cohort.getEndDate()))) {
+            throw new IllegalArgumentException("enrolledOn " + enrolledOn + " is outside the cohort's dates ("
+                    + cohort.getStartDate() + " to " + cohort.getEndDate() + ")");
+        }
+        return enrolledOn;
     }
 
     private boolean isValidEmail(String email) {

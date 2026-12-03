@@ -1,4 +1,6 @@
 package com.shecancode.attendence.registration.controller;
+
+import com.shecancode.attendence.registration.dao.StudentPlacementRequest;
 import com.shecancode.attendence.registration.dao.CompleteProfileRequest;
 import com.shecancode.attendence.registration.dao.StudentResponseDao;
 import com.shecancode.attendence.registration.dao.StudentStatusRequest;
@@ -60,6 +62,15 @@ public class StudentLifeCycleController {
     public ResponseEntity<StudentResponseDao> changeStatus(@PathVariable UUID studentId,
                                                            @Valid @RequestBody StudentStatusRequest request) {
         return ResponseEntity.ok(lifeCycleService.changeStatus(studentId, request.getStatus()));
+    }
+
+    @PutMapping("/{studentId}/placement")
+    @Operation(summary = "Move a student to a group and track of their cohort (ADMIN only)",
+            description = "Past attendance keeps the group it was taken in. trackId may be omitted when the group has one track.")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StudentResponseDao> changePlacement(@PathVariable UUID studentId,
+                                                              @Valid @RequestBody StudentPlacementRequest request) {
+        return ResponseEntity.ok(lifeCycleService.changePlacement(studentId, request));
     }
 
     @PutMapping("/{studentId}")

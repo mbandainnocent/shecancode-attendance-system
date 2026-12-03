@@ -32,4 +32,14 @@ public class AdminCreateStudentRequest {
     @NotNull(message = "Cohort is required")
     @Schema(description = "ID of an existing cohort (must be the program's cohort)")
     private UUID cohortId;
+
+    @Schema(description = "Group of the cohort. Optional when the cohort has only one group.")
+    private UUID groupId;
+
+    @Schema(description = "Track of that group. Optional when the group has only one track.")
+    private UUID trackId;
+
+    @Schema(example = "2026-03-09", description = "First day the student is enrolled. Attendance and stipend only "
+            + "count from this day. Defaults to today, or to the cohort start date if that is later.")
+    private java.time.LocalDate enrolledOn;
 }

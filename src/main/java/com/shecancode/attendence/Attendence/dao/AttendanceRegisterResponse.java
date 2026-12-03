@@ -18,6 +18,8 @@ public class AttendanceRegisterResponse {
     private UUID sessionId;
     private UUID programId;
     private UUID cohortId;
+    private UUID groupId;
+    private String groupName;
     private LocalDate sessionDate;
     private String takenByName;
 

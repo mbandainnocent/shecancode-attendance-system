@@ -1,5 +1,9 @@
 package com.shecancode.attendence.registration.Mapper;
 
+import com.shecancode.attendence.registration.Model.CohortGroup;
+import com.shecancode.attendence.registration.dao.GroupResponse;
+import java.util.List;
+
 import com.shecancode.attendence.registration.dao.CohortRequestDao;
 import com.shecancode.attendence.registration.dao.CohortResponseDao;
 import com.shecancode.attendence.registration.Model.Cohort;
@@ -22,8 +26,18 @@ public class CohortMapper {
                 .status(cohort.getStatus())
                 .stipendEligible(cohort.isStipendEligible())
                 .stipendAmount(cohort.getStipendAmount())
+                .stipendCurrency(cohort.getStipendCurrency())
+                .hasGroups(cohort.isHasGroups())
+                .groups(cohort.getGroups() == null ? List.of()
+                        : cohort.getGroups().stream().map(CohortMapper::toGroupResponse).toList())
                 .readOnly(cohort.isReadOnly())
                 .build();
+    }
+
+    public static GroupResponse toGroupResponse(CohortGroup group) {
+        return new GroupResponse(group.getId(), group.getName(), group.getTracks().stream()
+                .map(t -> new GroupResponse.TrackResponse(t.getId(), t.getName()))
+                .toList());
     }
 
 

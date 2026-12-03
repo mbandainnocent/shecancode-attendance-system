@@ -27,6 +27,8 @@ import com.shecancode.attendence.registration.Exception.StudentDroppedOutExcepti
 import com.shecancode.attendence.registration.Exception.StudentNotActiveException;
 import com.shecancode.attendence.registration.Exception.StudentNotFoundException;
 import com.shecancode.attendence.registration.Model.Cohort;
+import com.shecancode.attendence.registration.Model.CohortGroup;
+import com.shecancode.attendence.registration.service.CohortGroupService;
 import com.shecancode.attendence.registration.Model.Student;
 import com.shecancode.attendence.registration.Repository.CohortRepository;
 import com.shecancode.attendence.registration.Repository.ProgramRepository;
@@ -60,6 +62,7 @@ public class AttendanceService {
     private final StudentRepository studentRepository;
     private final CohortRepository cohortRepository;
     private final ParticipantService participantService;
+    private final AttendanceScoreService scoreService;
     private final AttendanceAlertService alertService;
     private final OutboxRepository outboxRepository;
     private final OutboxEventFactory outboxEventFactory;
@@ -72,6 +75,7 @@ public class AttendanceService {
                              StudentRepository studentRepository,
                              CohortRepository cohortRepository,
                              ParticipantService participantService,
+                             AttendanceScoreService scoreService,
                              AttendanceAlertService alertService,
                              OutboxRepository outboxRepository,
                              OutboxEventFactory outboxEventFactory,
@@ -83,6 +87,7 @@ public class AttendanceService {
         this.studentRepository = studentRepository;
         this.cohortRepository = cohortRepository;
         this.participantService = participantService;
+        this.scoreService = scoreService;
         this.alertService = alertService;
         this.outboxRepository = outboxRepository;
         this.outboxEventFactory = outboxEventFactory;
@@ -90,12 +95,19 @@ public class AttendanceService {
     }
 
     /**
-     * Creates or updates the register for one cohort on one date. Idempotent: saving
-     * the same register twice changes nothing. Students who are unknown, in another
-     * cohort or dropped out are skipped and reported rather than failing the request.
+     * Creates or updates the register for one group of a cohort on one date. Idempotent:
+     * saving the same register twice changes nothing. Students who are unknown, in another
+     * cohort or group, outside their enrolment or dropped out are skipped and reported
+     * rather than failing the request.
+     * <p>
+     * Trainers work on today's register. For an earlier day (this month or last month) on
+     * which the group met, they may only fill in students who have no record yet: those
+     * unmarked days otherwise count as absences.
+     *
+     * @param groupId may be null when the cohort has a single group
      */
     @Transactional
-    public AttendanceRegisterResponse saveRegister(UUID programId, UUID cohortId, LocalDate date,
+    public AttendanceRegisterResponse saveRegister(UUID programId, UUID cohortId, UUID groupId, LocalDate date,
                                                    AttendanceRegisterRequest request, AppUser caller) {
         Cohort cohort = loadCohort(programId, cohortId);
         if (cohort.isReadOnly()) {
@@ -104,15 +116,17 @@ public class AttendanceService {
         LocalDate today = LocalDate.now(clock);
         validateEntries(request.getStudents());
         validateDate(cohort, date, today);
-        if (caller.getRole() == Role.TRAINER && !date.equals(today)) {
-            throw new AttendanceEditLockedException(
-                    "Trainers can only take or change attendance for today (" + today + "). Ask an admin to change " + date + ".");
-        }
+        CohortGroup group = CohortGroupService.resolveGroup(cohort, groupId);
 
-        Optional<AttendanceSession> existingSession = sessionRepository.findByCohortIdAndSessionDate(cohortId, date);
+        Optional<AttendanceSession> existingSession = sessionRepository.findByGroupIdAndSessionDate(group.getId(), date);
+        boolean trainerBackfill = caller.getRole() == Role.TRAINER && !date.equals(today);
+        if (trainerBackfill) {
+            requireBackfillAllowed(existingSession.isPresent(), date, today);
+        }
         AttendanceSession session = existingSession.orElseGet(() -> AttendanceSession.builder()
                 .cohort(cohort)
                 .program(cohort.getProgram())
+                .group(group)
                 .sessionDate(date)
                 .takenById(caller.getId())
                 .takenByName(AttendanceMapper.displayName(caller))
@@ -137,13 +151,17 @@ public class AttendanceService {
 
         for (StudentAttendanceRequestDto dto : request.getStudents()) {
             Student student = students.get(dto.getStudentId());
-            SkippedStudent.Reason skipReason = skipReason(student, programId, cohortId);
+            SkippedStudent.Reason skipReason = skipReason(student, programId, cohortId, group.getId(), date);
             if (skipReason != null) {
                 skipped.add(new SkippedStudent(dto.getStudentId(), skipReason));
                 continue;
             }
 
             Attendance record = existingRecords.get(student.getId());
+            if (trainerBackfill && record != null && isChanged(record, dto)) {
+                throw new AttendanceEditLockedException("Trainers can only fill in unmarked students for " + date
+                        + "; ask an admin to change the existing record of student " + student.getId() + ".");
+            }
             if (record == null) {
                 record = AttendanceMapper.toAttendance(dto, student, session, caller);
                 created.add(record);
@@ -151,6 +169,7 @@ public class AttendanceService {
             } else if (isChanged(record, dto)) {
                 if (record.getAttendanceStatus() != dto.getAttendanceStatus()) rescore.add(record);
                 AttendanceMapper.applyEntry(record, dto, caller);
+                record.setRevision(record.getRevision() + 1);
                 updated.add(record);
             }
             records.add(record);
@@ -172,18 +191,31 @@ public class AttendanceService {
         outboxRepository.saveAll(events);
 
         List<AttendanceAlert> alertsRaised = new ArrayList<>();
+        Set<UUID> rescored = new HashSet<>();
         for (Attendance record : rescore) {
             AttendanceScore score = participantService.updateProgress(record.getStudent(), session.getProgram());
             alertsRaised.addAll(alertService.evaluate(record.getStudent(), session, score, caller));
+            rescored.add(record.getStudent().getId());
+        }
+        if (existingSession.isEmpty()) {
+            // A new class day: everyone in the group not marked yet now has an unmarked day.
+            for (Student other : groupStudents(cohortId, group.getId())) {
+                if (!rescored.contains(other.getId())) {
+                    participantService.updateProgress(other, session.getProgram());
+                }
+            }
         }
 
-        log.info("Register saved for cohort {} on {} by {}: {} new, {} updated, {} skipped, {} alert(s)",
-                cohortId, date, caller.getUsername(), created.size(), updated.size(), skipped.size(), alertsRaised.size());
+        log.info("Register saved for cohort {} group '{}' on {} by {}: {} new, {} updated, {} skipped, {} alert(s)",
+                cohortId, group.getName(), date, caller.getUsername(), created.size(), updated.size(), skipped.size(),
+                alertsRaised.size());
 
         return AttendanceRegisterResponse.builder()
                 .sessionId(session.getId())
                 .programId(programId)
                 .cohortId(cohortId)
+                .groupId(group.getId())
+                .groupName(group.getName())
                 .sessionDate(date)
                 .takenByName(session.getTakenByName())
                 .records(records.stream().map(a -> AttendanceMapper.toResponseDTO(a, today)).toList())
@@ -203,7 +235,9 @@ public class AttendanceService {
         if (request.getAttendanceStatus() == null) {
             throw new IllegalArgumentException("attendanceStatus is required");
         }
-        return saveOne(programId, cohortId, date,
+        Student student = studentRepository.findByIdAndDeletedAtIsNull(studentId)
+                .orElseThrow(() -> new StudentNotFoundException("Student not found: " + studentId));
+        return saveOne(programId, cohortId, student.getGroup() == null ? null : student.getGroup().getId(), date,
                 toEntry(studentId, request.getAttendanceStatus(), request.getCheckInTime(), request.getRemarks()),
                 caller);
     }
@@ -225,19 +259,23 @@ public class AttendanceService {
                 request.getRemarks() != null ? request.getRemarks() : attendance.getRemarks());
 
         return saveOne(attendance.getProgram().getId(), attendance.getCohort().getId(),
+                attendance.getGroup() == null ? null : attendance.getGroup().getId(),
                 attendance.getAttendanceRecordedDate(), entry, caller);
     }
 
-    private StudentAttendanceSaveResponse saveOne(UUID programId, UUID cohortId, LocalDate date,
+    private StudentAttendanceSaveResponse saveOne(UUID programId, UUID cohortId, UUID groupId, LocalDate date,
                                                   StudentAttendanceRequestDto entry, AppUser caller) {
         AttendanceRegisterResponse result = saveRegister(
-                programId, cohortId, date, new AttendanceRegisterRequest(List.of(entry)), caller);
+                programId, cohortId, groupId, date, new AttendanceRegisterRequest(List.of(entry)), caller);
 
         if (!result.getSkipped().isEmpty()) {
             UUID studentId = entry.getStudentId();
             switch (result.getSkipped().get(0).reason()) {
                 case NOT_FOUND -> throw new StudentNotFoundException("Student not found: " + studentId);
                 case NOT_IN_COHORT -> throw new StudentNotFoundException("Student " + studentId + " is not in this cohort");
+                case NOT_IN_GROUP -> throw new StudentNotFoundException("Student " + studentId + " is not in this group");
+                case NOT_ENROLLED -> throw new IllegalArgumentException(
+                        "Student " + studentId + " was not enrolled on " + date);
                 case DROPPED_OUT -> throw new StudentDroppedOutException("Student " + studentId + " has dropped out");
                 case INACTIVE -> throw new StudentNotActiveException("Student " + studentId + " is inactive");
                 case GRADUATED -> throw new StudentNotActiveException("Student " + studentId + " has graduated");
@@ -259,22 +297,28 @@ public class AttendanceService {
                 .build();
     }
 
+    /** @param groupId may be null when the cohort has a single group */
     @Transactional(readOnly = true)
-    public CohortRegisterResponse getRegister(UUID programId, UUID cohortId, LocalDate date) {
-        loadCohort(programId, cohortId);
-        Optional<AttendanceSession> session = sessionRepository.findByCohortIdAndSessionDate(cohortId, date);
+    public CohortRegisterResponse getRegister(UUID programId, UUID cohortId, UUID groupId, LocalDate date) {
+        Cohort cohort = loadCohort(programId, cohortId);
+        CohortGroup group = CohortGroupService.resolveGroup(cohort, groupId);
+        Optional<AttendanceSession> session = sessionRepository.findByGroupIdAndSessionDate(group.getId(), date);
 
         Map<UUID, Attendance> records = session
                 .map(s -> attendanceRepository.findBySessionId(s.getId()).stream()
                         .collect(Collectors.toMap(a -> a.getStudent().getId(), Function.identity())))
                 .orElse(Map.of());
 
-        List<CohortRegisterResponse.Entry> entries = enrolledStudents(cohortId).stream()
+        List<CohortRegisterResponse.Entry> entries = groupStudents(cohortId, group.getId()).stream()
+                .filter(student -> AttendanceScoreService.enrolment(student).contains(date)
+                        || records.containsKey(student.getId()))
                 .map(student -> {
                     Attendance a = records.get(student.getId());
                     return new CohortRegisterResponse.Entry(
                             student.getId(),
                             AttendanceMapper.studentName(student),
+                            student.getTrack() == null ? null : student.getTrack().getId(),
+                            student.getTrack() == null ? null : student.getTrack().getName(),
                             a == null ? null : a.getAttendanceId(),
                             a == null ? null : a.getAttendanceStatus(),
                             a == null ? null : a.getCheckInTime(),
@@ -286,6 +330,8 @@ public class AttendanceService {
                 .sessionId(session.map(AttendanceSession::getId).orElse(null))
                 .programId(programId)
                 .cohortId(cohortId)
+                .groupId(group.getId())
+                .groupName(group.getName())
                 .sessionDate(date)
                 .takenByName(session.map(AttendanceSession::getTakenByName).orElse(null))
                 .entries(entries)
@@ -297,10 +343,7 @@ public class AttendanceService {
         Cohort cohort = loadCohort(programId, cohortId);
         List<Student> students = enrolledStudents(cohortId);
 
-        // Statuses per student, newest first (the query's order is kept by groupingBy's lists).
-        Map<UUID, List<AttendanceStatus>> statuses = attendanceRepository.findStatusesByCohort(cohortId).stream()
-                .collect(Collectors.groupingBy(row -> (UUID) row[0],
-                        Collectors.mapping(row -> (AttendanceStatus) row[1], Collectors.toList())));
+        Map<UUID, AttendanceScore> scores = scoreService.scoreCohort(cohortId, students);
 
         Map<UUID, List<AlertType>> activeAlerts = alertRepository
                 .findByCohortIdAndStatusOrderByCreatedAtDesc(cohortId, AlertStatus.ACTIVE).stream()
@@ -311,7 +354,11 @@ public class AttendanceService {
                 .map(student -> new CohortAttendanceSummaryResponse.StudentSummary(
                         student.getId(),
                         AttendanceMapper.studentName(student),
-                        AttendanceSummaryDto.of(AttendanceScore.of(statuses.getOrDefault(student.getId(), List.of()))),
+                        student.getGroup() == null ? null : student.getGroup().getId(),
+                        student.getGroup() == null ? null : student.getGroup().getName(),
+                        student.getTrack() == null ? null : student.getTrack().getId(),
+                        student.getTrack() == null ? null : student.getTrack().getName(),
+                        AttendanceSummaryDto.of(scores.get(student.getId())),
                         activeAlerts.getOrDefault(student.getId(), List.of())))
                 .toList();
 
@@ -425,18 +472,26 @@ public class AttendanceService {
         UUID programId = student.getProgram().getId();
         LocalDate today = LocalDate.now(clock);
         List<Attendance> history = attendanceRepository.findHistory(student.getId(), programId);
-        AttendanceScore score = AttendanceScore.of(history.stream().map(Attendance::getAttendanceStatus).toList());
+        AttendanceScore score = scoreService.score(student);
 
         return StudentAttendanceHistoryResponse.builder()
                 .studentId(student.getId())
                 .studentName(AttendanceMapper.studentName(student))
                 .programId(programId)
                 .cohortId(student.getCohort() == null ? null : student.getCohort().getId())
+                .groupId(student.getGroup() == null ? null : student.getGroup().getId())
+                .groupName(student.getGroup() == null ? null : student.getGroup().getName())
+                .trackId(student.getTrack() == null ? null : student.getTrack().getId())
+                .trackName(student.getTrack() == null ? null : student.getTrack().getName())
+                .classDays(score.classDays())
                 .sessionsRecorded(score.sessionsRecorded())
                 .absent(score.absent())
                 .absentCommunicated(score.absentCommunicated())
                 .late(score.late())
+                .unmarked(score.unmarked())
+                .effectiveAbsences(score.effectiveAbsences())
                 .consecutiveAbsences(score.consecutiveAbsences())
+                .months(score.months().stream().map(AttendanceSummaryDto.MonthSummary::of).toList())
                 .attendancePoints(score.pointsKept())
                 .attendancePercentage(score.percentage())
                 .color(score.color())
@@ -459,6 +514,25 @@ public class AttendanceService {
                 .stream()
                 .filter(s -> s.getStatus() == Status.PENDING || s.getStatus() == Status.ACTIVE)
                 .toList();
+    }
+
+    private List<Student> groupStudents(UUID cohortId, UUID groupId) {
+        return enrolledStudents(cohortId).stream()
+                .filter(s -> s.getGroup() != null && s.getGroup().getId().equals(groupId))
+                .toList();
+    }
+
+    /**
+     * A trainer may fill in a past day only when the group met that day and the day is in
+     * this month or last month (so it can be fixed before last month's stipends are approved).
+     */
+    private static void requireBackfillAllowed(boolean groupMet, LocalDate date, LocalDate today) {
+        LocalDate earliest = today.withDayOfMonth(1).minusMonths(1);
+        if (!groupMet || date.isBefore(earliest)) {
+            throw new AttendanceEditLockedException("Trainers can only take attendance for today (" + today
+                    + "), or fill in unmarked students on a day since " + earliest
+                    + " on which the group already has a register. Ask an admin to change " + date + ".");
+        }
     }
 
     private static void validateDate(Cohort cohort, LocalDate date, LocalDate today) {
@@ -484,14 +558,19 @@ public class AttendanceService {
         }
     }
 
-    private static SkippedStudent.Reason skipReason(Student student, UUID programId, UUID cohortId) {
+    private static SkippedStudent.Reason skipReason(Student student, UUID programId, UUID cohortId, UUID groupId,
+                                                    LocalDate date) {
         if (student == null || student.getDeletedAt() != null) return SkippedStudent.Reason.NOT_FOUND;
         if (student.getStatus() == Status.DROPPED_OUT) return SkippedStudent.Reason.DROPPED_OUT;
         if (student.getStatus() == Status.INACTIVE) return SkippedStudent.Reason.INACTIVE;
         if (student.getStatus() == Status.GRADUATED) return SkippedStudent.Reason.GRADUATED;
         boolean inCohort = student.getCohort() != null && student.getCohort().getId().equals(cohortId)
                 && student.getProgram() != null && student.getProgram().getId().equals(programId);
-        return inCohort ? null : SkippedStudent.Reason.NOT_IN_COHORT;
+        if (!inCohort) return SkippedStudent.Reason.NOT_IN_COHORT;
+        if (student.getGroup() == null || !student.getGroup().getId().equals(groupId)) {
+            return SkippedStudent.Reason.NOT_IN_GROUP;
+        }
+        return AttendanceScoreService.enrolment(student).contains(date) ? null : SkippedStudent.Reason.NOT_ENROLLED;
     }
 
     private static boolean isChanged(Attendance record, StudentAttendanceRequestDto dto) {

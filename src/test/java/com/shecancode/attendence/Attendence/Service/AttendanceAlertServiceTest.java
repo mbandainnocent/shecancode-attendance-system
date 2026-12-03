@@ -72,7 +72,7 @@ class AttendanceAlertServiceTest {
     void givenThreeAbsencesInARow_whenEvaluated_thenBothAlertsRaisedInOneEvent() {
         noActiveAlerts();
 
-        List<AttendanceAlert> raised = alertService.evaluate(student, session, new AttendanceScore(3, 3, 0, 0, 3), trainer);
+        List<AttendanceAlert> raised = alertService.evaluate(student, session, score(3, 3, 0, 0, 0, 3), trainer);
 
         assertEquals(List.of(AlertType.CONSECUTIVE_ABSENCES, AlertType.TOTAL_ABSENCES),
                 raised.stream().map(AttendanceAlert::getAlertType).toList());
@@ -85,7 +85,7 @@ class AttendanceAlertServiceTest {
     void givenThreeAbsencesNotInARow_whenEvaluated_thenOnlyTotalAlertRaised() {
         noActiveAlerts();
 
-        List<AttendanceAlert> raised = alertService.evaluate(student, session, new AttendanceScore(5, 2, 1, 0, 1), trainer);
+        List<AttendanceAlert> raised = alertService.evaluate(student, session, score(5, 2, 1, 0, 0, 1), trainer);
 
         assertEquals(1, raised.size());
         assertEquals(AlertType.TOTAL_ABSENCES, raised.get(0).getAlertType());
@@ -97,7 +97,7 @@ class AttendanceAlertServiceTest {
         when(alertRepository.findByStudentIdAndProgramIdAndAlertTypeAndStatus(any(), any(), any(), eq(AlertStatus.ACTIVE)))
                 .thenReturn(Optional.of(AttendanceAlert.builder().status(AlertStatus.ACTIVE).build()));
 
-        List<AttendanceAlert> raised = alertService.evaluate(student, session, new AttendanceScore(4, 4, 0, 0, 4), trainer);
+        List<AttendanceAlert> raised = alertService.evaluate(student, session, score(4, 4, 0, 0, 0, 4), trainer);
 
         assertTrue(raised.isEmpty());
         verify(alertRepository, never()).save(any());
@@ -113,7 +113,7 @@ class AttendanceAlertServiceTest {
         when(alertRepository.findByStudentIdAndProgramIdAndAlertTypeAndStatus(any(), any(), eq(AlertType.TOTAL_ABSENCES), any()))
                 .thenReturn(Optional.of(total));
 
-        List<AttendanceAlert> raised = alertService.evaluate(student, session, new AttendanceScore(4, 3, 0, 0, 0), trainer);
+        List<AttendanceAlert> raised = alertService.evaluate(student, session, score(4, 3, 0, 0, 0, 0), trainer);
 
         assertTrue(raised.isEmpty());
         assertEquals(AlertStatus.RESOLVED, consecutive.getStatus());
@@ -125,9 +125,28 @@ class AttendanceAlertServiceTest {
     void givenTwoAbsences_whenEvaluated_thenNothingRaised() {
         noActiveAlerts();
 
-        List<AttendanceAlert> raised = alertService.evaluate(student, session, new AttendanceScore(2, 2, 0, 0, 2), trainer);
+        List<AttendanceAlert> raised = alertService.evaluate(student, session, score(2, 2, 0, 0, 0, 2), trainer);
 
         assertTrue(raised.isEmpty());
         verifyNoInteractions(outboxRepository);
+    }
+
+    @Test
+    void givenLatesAndUnmarkedDays_whenEvaluated_thenTheyCountTowardTheTotalAlert() {
+        noActiveAlerts();
+
+        // 1 absence + 1 unmarked day + 3 lates (= 1) -> 3 effective absences, not in a row.
+        List<AttendanceAlert> raised = alertService.evaluate(student, session, score(8, 1, 0, 3, 1, 0), trainer);
+
+        assertEquals(1, raised.size());
+        assertEquals(AlertType.TOTAL_ABSENCES, raised.get(0).getAlertType());
+        assertEquals(3, raised.get(0).getAbsenceCount());
+    }
+
+    /** A score with the given counts; effective absences follow AttendanceRules. */
+    private static AttendanceScore score(int classDays, int absent, int communicated, int late, int unmarked, int streak) {
+        int effective = AttendanceRules.effectiveAbsences(absent, communicated, unmarked, late);
+        int present = classDays - absent - communicated - late - unmarked;
+        return new AttendanceScore(classDays, present, late, absent, communicated, unmarked, effective, streak, List.of());
     }
 }

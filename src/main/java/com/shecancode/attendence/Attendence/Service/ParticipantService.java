@@ -1,8 +1,6 @@
 package com.shecancode.attendence.Attendence.Service;
 
-import com.shecancode.attendence.Attendence.Model.Attendance;
 import com.shecancode.attendence.Attendence.Model.ParticipantProgress;
-import com.shecancode.attendence.Attendence.Repo.AttendanceRepository;
 import com.shecancode.attendence.Attendence.Repo.ParticipantProgressRepository;
 import com.shecancode.attendence.registration.Model.Program;
 import com.shecancode.attendence.registration.Model.Student;
@@ -15,13 +13,13 @@ import java.time.LocalDate;
 @Slf4j
 @Service
 public class ParticipantService {
-    private final AttendanceRepository attendanceRepository;
-
     private final ParticipantProgressRepository participantProgressRepository;
+    private final AttendanceScoreService scoreService;
 
-    public ParticipantService(AttendanceRepository attendanceRepository, ParticipantProgressRepository participantProgressRepository) {
-        this.attendanceRepository = attendanceRepository;
+    public ParticipantService(ParticipantProgressRepository participantProgressRepository,
+                              AttendanceScoreService scoreService) {
         this.participantProgressRepository = participantProgressRepository;
+        this.scoreService = scoreService;
     }
 
     /**
@@ -30,10 +28,7 @@ public class ParticipantService {
      */
     @Transactional
     public AttendanceScore updateProgress(Student student, Program program) {
-        AttendanceScore score = AttendanceScore.of(
-                attendanceRepository.findHistory(student.getId(), program.getId()).stream()
-                        .map(Attendance::getAttendanceStatus)
-                        .toList());
+        AttendanceScore score = scoreService.score(student);
 
         ParticipantProgress progress = participantProgressRepository.findByStudentAndProgram(student, program)
                 .orElseGet(() -> ParticipantProgress.builder()

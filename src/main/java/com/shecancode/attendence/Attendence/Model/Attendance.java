@@ -2,6 +2,8 @@ package com.shecancode.attendence.Attendence.Model;
 
 import com.shecancode.attendence.Attendence.Enum.AttendanceStatus;
 import com.shecancode.attendence.registration.Model.Cohort;
+import com.shecancode.attendence.registration.Model.CohortGroup;
+import com.shecancode.attendence.registration.Model.CohortTrack;
 import com.shecancode.attendence.registration.Model.Program;
 import com.shecancode.attendence.registration.Model.Student;
 import jakarta.persistence.*;
@@ -16,7 +18,9 @@ import java.util.UUID;
 @Table(name = "attendance",
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_attendance_session_student", columnNames = {"session_id", "student_id"}),
-        indexes = @Index(name = "idx_attendance_date_cohort", columnList = "attendance_recorded_date, cohort_id"))
+        indexes = {
+                @Index(name = "idx_attendance_date_cohort", columnList = "attendance_recorded_date, cohort_id"),
+                @Index(name = "idx_attendance_group_date", columnList = "group_id, attendance_recorded_date")})
 @Getter
 @Setter
 @Builder
@@ -46,6 +50,15 @@ public class Attendance {
     @JoinColumn(name = "cohort_id", nullable = false)
     private Cohort cohort;
 
+    // The group (copied from the session) and the student's track on the day, for reporting.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "group_id", nullable = false)
+    private CohortGroup group;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "track_id")
+    private CohortTrack track;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "attendance_status", nullable = false)
     private AttendanceStatus attendanceStatus;
@@ -72,6 +85,12 @@ public class Attendance {
 
     @Column(name = "recorded_by_name", nullable = false)
     private String recordedByName;
+
+    // 1 when created, +1 on every change. Sent as the event version so consumers can
+    // tell a newer state of this record from a stale one.
+    @Column(name = "revision", nullable = false)
+    @Builder.Default
+    private int revision = 1;
 
     @PrePersist
     public void onCreate() {

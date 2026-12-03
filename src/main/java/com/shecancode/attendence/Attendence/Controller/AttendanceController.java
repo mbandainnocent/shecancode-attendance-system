@@ -1,6 +1,9 @@
 package com.shecancode.attendence.Attendence.Controller;
 
 import com.shecancode.attendence.Attendence.Service.AttendanceService;
+import com.shecancode.attendence.Attendence.Service.UnmarkedAttendanceService;
+import com.shecancode.attendence.Attendence.dao.UnmarkedAttendanceResponse;
+import io.swagger.v3.oas.annotations.Parameter;
 import com.shecancode.attendence.Attendence.Enum.AttendanceStatus;
 import com.shecancode.attendence.Attendence.dao.AttendanceEntryRequest;
 import com.shecancode.attendence.Attendence.dao.AttendanceReportResponse;
@@ -25,6 +28,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.UUID;
 
 @RestController
@@ -33,15 +37,32 @@ import java.util.UUID;
 @Tag(name = "Attendance")
 public class AttendanceController {
     private final AttendanceService attendanceService;
+    private final UnmarkedAttendanceService unmarkedService;
 
-    public AttendanceController(AttendanceService attendanceService) {
+    public AttendanceController(AttendanceService attendanceService, UnmarkedAttendanceService unmarkedService) {
         this.attendanceService = attendanceService;
+        this.unmarkedService = unmarkedService;
+    }
+
+    @GetMapping("/unmarked")
+    @Operation(summary = "Students not marked on a day their group met",
+            description = "Student, group, track, date and the trainer who took that day's register, for the month "
+                    + "(yyyy-MM, default this month). Each listed day counts as an absence, in the score and in the "
+                    + "stipend, until it is filled in. Trainers can fill them in for this month and last month.")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
+    public ResponseEntity<UnmarkedAttendanceResponse> getUnmarked(
+            @PathVariable UUID programId,
+            @PathVariable UUID cohortId,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
+            @RequestParam(required = false) UUID groupId) {
+
+        return ResponseEntity.ok(unmarkedService.findUnmarked(programId, cohortId, month, groupId));
     }
 
     @PutMapping("/sessions/{date}")
     @Operation(summary = "Save the register for a date (ADMIN or TRAINER)",
             description = "Creates or updates attendance for the listed students on this date. Safe to call repeatedly. " +
-                    "Trainers can only save today's register; admins can save any date. Students who are unknown, " +
+                    "Trainers save today's register, and may fill in unmarked students on earlier days of this or last month on which the group met; admins can save any date. Students who are unknown, " +
                     "in another cohort or dropped out are returned in `skipped`. Alerts raised by this save are " +
                     "returned in `alertsRaised` and emailed to the student and recorder. Refused (409) while the " +
                     "cohort or its program is closed.")
@@ -59,10 +80,12 @@ public class AttendanceController {
             @PathVariable UUID programId,
             @PathVariable UUID cohortId,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Parameter(description = "Group the register is for; optional when the cohort has one group")
+            @RequestParam(required = false) UUID groupId,
             @Valid @RequestBody AttendanceRegisterRequest request,
             @AuthenticationPrincipal AppUser caller) {
 
-        return ResponseEntity.ok(attendanceService.saveRegister(programId, cohortId, date, request, caller));
+        return ResponseEntity.ok(attendanceService.saveRegister(programId, cohortId, groupId, date, request, caller));
     }
 
     @PutMapping("/sessions/{date}/students/{studentId}")
@@ -97,9 +120,11 @@ public class AttendanceController {
     public ResponseEntity<CohortRegisterResponse> getRegister(
             @PathVariable UUID programId,
             @PathVariable UUID cohortId,
-            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Parameter(description = "Group the register is for; optional when the cohort has one group")
+            @RequestParam(required = false) UUID groupId) {
 
-        return ResponseEntity.ok(attendanceService.getRegister(programId, cohortId, date));
+        return ResponseEntity.ok(attendanceService.getRegister(programId, cohortId, groupId, date));
     }
 
     @GetMapping

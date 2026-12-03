@@ -8,6 +8,8 @@ import com.shecancode.attendence.registration.Enum.LifecycleStatus;
 import java.time.Instant;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 
@@ -51,6 +53,28 @@ public class Cohort {
 
     @Column(name = "stipend_amount", precision = 19, scale = 2)
     private BigDecimal stipendAmount;
+
+    public static final String DEFAULT_CURRENCY = "RWF";
+
+    // ISO 4217 code of stipendAmount.
+    @Column(name = "stipend_currency", length = 3, nullable = false)
+    @Builder.Default
+    private String stipendCurrency = DEFAULT_CURRENCY;
+
+    // False when the admin answered "no groups": the cohort then has exactly one default group.
+    @Column(name = "has_groups", nullable = false)
+    private boolean hasGroups;
+
+    @OneToMany(mappedBy = "cohort", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sortOrder ASC")
+    @Builder.Default
+    private List<CohortGroup> groups = new ArrayList<>();
+
+    public void addGroup(CohortGroup group) {
+        group.setCohort(this);
+        group.setSortOrder(groups.size());
+        groups.add(group);
+    }
 
     // Soft delete: set when an admin deletes the cohort; null while it exists.
     @Column(name = "deleted_at")

@@ -8,6 +8,8 @@ DROP TABLE IF EXISTS attendance_session CASCADE;
 DROP TABLE IF EXISTS participant CASCADE;
 DROP TABLE IF EXISTS student_profile CASCADE;
 DROP TABLE IF EXISTS student CASCADE;
+DROP TABLE IF EXISTS cohort_track CASCADE;
+DROP TABLE IF EXISTS cohort_group CASCADE;
 DROP TABLE IF EXISTS cohort CASCADE;
 DROP TABLE IF EXISTS program CASCADE;
 DROP TABLE IF EXISTS app_user CASCADE;
@@ -36,12 +38,34 @@ CREATE TABLE cohort (
                         program_id UUID NOT NULL,
                         status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
                         stipend_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+                        stipend_amount NUMERIC(19, 2),
+                        stipend_currency VARCHAR(3) NOT NULL DEFAULT 'RWF',
+                        has_groups BOOLEAN NOT NULL DEFAULT FALSE,
                         deleted_at TIMESTAMP WITH TIME ZONE,
 
                         CONSTRAINT fk_cohort_program
                             FOREIGN KEY (program_id)
                                 REFERENCES program (program_id),
                         CONSTRAINT uk_cohort_program_number UNIQUE (program_id, cohort_number)
+);
+
+-- ==========================================
+-- 3b. GROUPS AND TRACKS (Cohort -> Groups -> Tracks; a cohort without groups has one default group)
+-- ==========================================
+CREATE TABLE cohort_group (
+                        group_id UUID PRIMARY KEY,
+                        cohort_id UUID NOT NULL REFERENCES cohort (cohort_id),
+                        name VARCHAR(100) NOT NULL,
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        CONSTRAINT uk_cohort_group_name UNIQUE (cohort_id, name)
+);
+
+CREATE TABLE cohort_track (
+                        track_id UUID PRIMARY KEY,
+                        group_id UUID NOT NULL REFERENCES cohort_group (group_id),
+                        name VARCHAR(100) NOT NULL,
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        CONSTRAINT uk_cohort_track_name UNIQUE (group_id, name)
 );
 
 -- ==========================================
@@ -59,6 +83,11 @@ CREATE TABLE student (
                          student_status VARCHAR(50),
                          cohort_id UUID NOT NULL,
                          program_id UUID NOT NULL,
+                         group_id UUID REFERENCES cohort_group (group_id),
+                         track_id UUID REFERENCES cohort_track (track_id),
+                         enrolled_on DATE,
+                         left_on DATE,
+                         status_version INTEGER NOT NULL DEFAULT 0,
                          user_id UUID,
                          deleted_at TIMESTAMP WITH TIME ZONE,
 
@@ -125,12 +154,13 @@ CREATE TABLE student_profile (
 );
 
 -- ==========================================
--- 5. ATTENDANCE SESSION (one register per cohort per date)
+-- 5. ATTENDANCE SESSION (one register per group per date)
 -- ==========================================
 CREATE TABLE attendance_session (
                             session_id UUID PRIMARY KEY,
                             cohort_id UUID NOT NULL,
                             program_id UUID NOT NULL,
+                            group_id UUID NOT NULL REFERENCES cohort_group (group_id),
                             session_date DATE NOT NULL,
                             taken_by_id UUID NOT NULL,
                             taken_by_name VARCHAR(255) NOT NULL,
@@ -145,7 +175,7 @@ CREATE TABLE attendance_session (
                                 FOREIGN KEY (program_id)
                                     REFERENCES program (program_id),
 
-                            CONSTRAINT uk_session_cohort_date UNIQUE (cohort_id, session_date)
+                            CONSTRAINT uk_session_group_date UNIQUE (group_id, session_date)
 );
 
 -- ==========================================
@@ -157,6 +187,8 @@ CREATE TABLE attendance (
                             student_id UUID NOT NULL,
                             program_id UUID NOT NULL,
                             cohort_id UUID NOT NULL,
+                            group_id UUID NOT NULL REFERENCES cohort_group (group_id),
+                            track_id UUID REFERENCES cohort_track (track_id),
 
                             -- NULL for absences
                             check_in_time TIME,
@@ -170,6 +202,7 @@ CREATE TABLE attendance (
 
                             recorded_by_id UUID NOT NULL,
                             recorded_by_name VARCHAR(255) NOT NULL,
+                            revision INTEGER NOT NULL DEFAULT 1,
 
                             CONSTRAINT fk_attendance_session
                                 FOREIGN KEY (session_id)
@@ -192,6 +225,7 @@ CREATE TABLE attendance (
 
 CREATE INDEX idx_attendance_date_cohort ON attendance (attendance_recorded_date, cohort_id);
 CREATE INDEX idx_attendance_student_program ON attendance (student_id, program_id);
+CREATE INDEX idx_attendance_group_date ON attendance (group_id, attendance_recorded_date);
 
 -- ==========================================
 -- 5c. ATTENDANCE ALERT (3 absences in a row / in total)

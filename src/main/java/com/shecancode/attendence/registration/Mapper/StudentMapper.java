@@ -37,6 +37,12 @@ public class StudentMapper {
                         : 0)
                 .cohortId(cohort != null ? cohort.getId() : null)
                 .programId(program != null ? program.getId() : null)
+                .groupId(student.getGroup() != null ? student.getGroup().getId() : null)
+                .groupName(student.getGroup() != null ? student.getGroup().getName() : null)
+                .trackId(student.getTrack() != null ? student.getTrack().getId() : null)
+                .trackName(student.getTrack() != null ? student.getTrack().getName() : null)
+                .enrolledOn(student.getEnrolledOn())
+                .leftOn(student.getLeftOn())
                 .build();
     }
 

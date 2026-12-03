@@ -24,6 +24,8 @@ public class AttendanceMapper {
                 .student(student)
                 .program(session.getProgram())
                 .cohort(session.getCohort())
+                .group(session.getGroup())
+                .track(student.getTrack())
                 .attendanceRecordedDate(session.getSessionDate())
                 .build();
         applyEntry(attendance, studentDto, recorder);

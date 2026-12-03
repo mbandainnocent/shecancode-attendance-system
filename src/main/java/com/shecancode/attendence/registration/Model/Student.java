@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -51,6 +52,27 @@ public class Student {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "program_id")
     private Program program;
+
+    // Every student is in exactly one group of their cohort and one track of that group.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "group_id")
+    private CohortGroup group;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "track_id")
+    private CohortTrack track;
+
+    // Enrolment window: attendance and stipend only count days from enrolledOn to leftOn.
+    @Column(name = "enrolled_on")
+    private LocalDate enrolledOn;
+
+    // Set when the student drops out; null while enrolled.
+    @Column(name = "left_on")
+    private LocalDate leftOn;
+
+    // Increases on every status change; lets the stipend service ignore stale status events.
+    @Column(name = "status_version", nullable = false)
+    private int statusVersion;
 
     // The login account backing this student. Created (disabled) when the admin
     // adds the student and activated by the student via an email token.
