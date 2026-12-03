@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.shecancode.attendence.Attendence.Service.AttendanceScoreService;
 import java.time.*;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +45,8 @@ class LifecycleRulesTest {
     @Mock private StudentRepository studentRepository;
     @Mock private UserRepository userRepository;
     @Mock private AttendanceRepository attendanceRepository;
+    @Mock private AttendanceScoreService scoreService;
+    @Mock private StudentSyncPublisher syncPublisher;
     @Mock private StudentProfileRepository profileRepository;
     @Mock private StudentProfileService profileService;
 
@@ -58,9 +61,9 @@ class LifecycleRulesTest {
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-03-10T08:00:00Z"), ZoneOffset.UTC);
         programService = new ProgramService(programRepository, cohortRepository, studentRepository);
-        cohortService = new CohortService(cohortRepository, programRepository, studentRepository, clock);
-        studentService = new StudentLifeCycleService(studentRepository, userRepository, attendanceRepository,
-                profileRepository, profileService);
+        cohortService = new CohortService(cohortRepository, programRepository, studentRepository, syncPublisher, clock);
+        studentService = new StudentLifeCycleService(studentRepository, userRepository, profileRepository,
+                profileService, scoreService, syncPublisher, clock);
 
         program = Program.builder().id(UUID.randomUUID()).programName("Backend").build();
         cohort = Cohort.builder().id(UUID.randomUUID()).cohortNumber("C1").program(program)

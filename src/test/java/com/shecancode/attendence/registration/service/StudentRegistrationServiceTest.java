@@ -45,9 +45,7 @@ class StudentRegistrationServiceTest {
     private StudentRegistrationService registrationService;
 
     @Mock
-    private com.shecancode.attendence.Attendence.Event.OutboxRepository outboxRepository;
-    @Mock
-    private com.shecancode.attendence.Attendence.Event.OutboxEventFactory outboxEventFactory;
+    private StudentSyncPublisher syncPublisher;
     @Mock
     private StudentRepository studentRepository;
     @Mock
@@ -76,10 +74,14 @@ class StudentRegistrationServiceTest {
                 .email("joseph@gmail.com")
                 .programId(programId)
                 .cohortId(cohortId)
+                .enrolledOn(java.time.LocalDate.of(2026, 3, 9))
                 .build();
 
         program = Program.builder().id(programId).programName("Backend").build();
-        cohort = Cohort.builder().id(cohortId).cohortNumber("Cohort-10").program(program).build();
+        cohort = Cohort.builder().id(cohortId).cohortNumber("Cohort-10").program(program)
+                .startDate(java.time.LocalDate.of(2026, 3, 1)).endDate(java.time.LocalDate.of(2026, 9, 1)).build();
+        // A cohort created without groups: one default group with one default track.
+        CohortGroupService.buildStructure(cohort, false, null);
     }
 
     @Test
@@ -93,9 +95,11 @@ class StudentRegistrationServiceTest {
         StudentResponseDao response = registrationService.createStudentAccount(validRequest);
 
         ArgumentCaptor<Student> registeredStudent = ArgumentCaptor.forClass(Student.class);
-        verify(outboxEventFactory).createStudentRegisteredEvent(registeredStudent.capture());
+        verify(syncPublisher).studentChanged(registeredStudent.capture());
         assertEquals(response.getEmail(), registeredStudent.getValue().getEmail());
-        verify(outboxRepository).save(any());
+        assertEquals("Default", registeredStudent.getValue().getGroup().getName());
+        assertEquals("General", registeredStudent.getValue().getTrack().getName());
+        assertEquals(java.time.LocalDate.of(2026, 3, 9), registeredStudent.getValue().getEnrolledOn());
         assertNotNull(response);
         assertEquals("joseph@gmail.com", response.getEmail());
         assertEquals("Cohort-10", response.getCohortNumber());
@@ -117,7 +121,7 @@ class StudentRegistrationServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> registrationService.createStudentAccount(validRequest));
         verify(activationService, never()).sendStudentInvitation(any(), any());
-        verifyNoInteractions(outboxRepository, outboxEventFactory);
+        verifyNoInteractions(syncPublisher);
     }
 
     @Test
@@ -160,7 +164,7 @@ class StudentRegistrationServiceTest {
         assertThrows(CohortProgramMismatchException.class,
                 () -> registrationService.createStudentAccount(validRequest));
         verify(activationService, never()).sendStudentInvitation(any(), any());
-        verifyNoInteractions(outboxRepository, outboxEventFactory);
+        verifyNoInteractions(syncPublisher);
     }
 
     @Test

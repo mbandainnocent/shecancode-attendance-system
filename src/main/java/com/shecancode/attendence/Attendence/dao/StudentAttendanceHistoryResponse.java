@@ -19,11 +19,22 @@ public class StudentAttendanceHistoryResponse {
     private UUID programId;
     private UUID cohortId;
 
+    private UUID groupId;
+    private String groupName;
+    private UUID trackId;
+    private String trackName;
+    // Days the student's group met during the student's enrolment.
+    private int classDays;
     private int sessionsRecorded;
     private int absent;
     private int absentCommunicated;
     private int late;
+    // Class days with no record: counted as absences.
+    private int unmarked;
+    private int effectiveAbsences;
     private int consecutiveAbsences;
+    // Month by month; each month matches the stipend for it.
+    private List<AttendanceSummaryDto.MonthSummary> months;
     private double attendancePoints;
     private double attendancePercentage;
     private ProgressColor color;

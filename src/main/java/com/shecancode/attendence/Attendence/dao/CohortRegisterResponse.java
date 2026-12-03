@@ -24,6 +24,8 @@ public class CohortRegisterResponse {
     private UUID sessionId;
     private UUID programId;
     private UUID cohortId;
+    private UUID groupId;
+    private String groupName;
     private LocalDate sessionDate;
     private String takenByName;
     private List<Entry> entries;
@@ -31,6 +33,8 @@ public class CohortRegisterResponse {
     public record Entry(
             UUID studentId,
             String studentName,
+            UUID trackId,
+            String trackName,
             UUID attendanceId,
             AttendanceStatus attendanceStatus,
             LocalTime checkInTime,

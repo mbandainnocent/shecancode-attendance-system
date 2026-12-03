@@ -6,6 +6,7 @@ import com.shecancode.attendence.registration.Enum.LifecycleStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 @Builder
@@ -26,5 +27,8 @@ public class CohortResponseDao {
     // True when the cohort or its program is closed.
     private boolean readOnly;
     private BigDecimal stipendAmount;
+    private String stipendCurrency;
+    private boolean hasGroups;
+    private List<GroupResponse> groups;
 
 }

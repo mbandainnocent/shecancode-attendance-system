@@ -4,10 +4,16 @@ import com.shecancode.attendence.Attendence.Model.AttendanceSession;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface AttendanceSessionRepository extends JpaRepository<AttendanceSession, UUID> {
 
-    Optional<AttendanceSession> findByCohortIdAndSessionDate(UUID cohortId, LocalDate sessionDate);
+    boolean existsByGroupId(UUID groupId);
+
+    Optional<AttendanceSession> findByGroupIdAndSessionDate(UUID groupId, LocalDate sessionDate);
+
+    List<AttendanceSession> findByGroupIdInAndSessionDateBetween(Collection<UUID> groupIds, LocalDate from, LocalDate to);
 }

@@ -57,6 +57,7 @@ class FinanceRoleAccessTest {
     @MockBean private JwtService jwtService;
     @MockBean private UserDetailsService userDetailsService;
     @MockBean private AttendanceService attendanceService;
+    @MockBean private com.shecancode.attendence.Attendence.Service.UnmarkedAttendanceService unmarkedAttendanceService;
     @MockBean private StudentRegistrationService studentRegistrationService;
     @MockBean private StudentLifeCycleService studentLifeCycleService;
     @MockBean private CohortService cohortService;

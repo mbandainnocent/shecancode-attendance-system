@@ -1,6 +1,7 @@
 package com.shecancode.attendence.Attendence.Model;
 
 import com.shecancode.attendence.registration.Model.Cohort;
+import com.shecancode.attendence.registration.Model.CohortGroup;
 import com.shecancode.attendence.registration.Model.Program;
 import jakarta.persistence.*;
 import lombok.*;
@@ -10,13 +11,12 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * One class day for one cohort. Every attendance row belongs to a session, so
- * "sessions held so far" is a simple count and a register can only exist once
- * per cohort per date.
+ * One class day for one group of a cohort. Every attendance row belongs to a session,
+ * and a register can only exist once per group per date.
  */
 @Entity
 @Table(name = "attendance_session", uniqueConstraints = @UniqueConstraint(
-        name = "uk_session_cohort_date", columnNames = {"cohort_id", "session_date"}))
+        name = "uk_session_group_date", columnNames = {"group_id", "session_date"}))
 @Getter
 @Setter
 @Builder
@@ -36,6 +36,10 @@ public class AttendanceSession {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "program_id", nullable = false)
     private Program program;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "group_id", nullable = false)
+    private CohortGroup group;
 
     @Column(name = "session_date", nullable = false)
     private LocalDate sessionDate;

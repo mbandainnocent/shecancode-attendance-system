@@ -42,6 +42,18 @@ public class StudentResponseDao {
 
     private UUID programId;
 
+    private UUID groupId;
+
+    private String groupName;
+
+    private UUID trackId;
+
+    private String trackName;
+
+    private LocalDate enrolledOn;
+
+    private LocalDate leftOn;
+
     // Only filled on single-student views (my profile, student detail); omitted in lists.
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private StudentProfileResponse profile;

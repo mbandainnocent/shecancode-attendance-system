@@ -19,10 +19,14 @@ public class CohortAttendanceSummaryResponse {
     private String cohortNumber;
     private List<StudentSummary> students;
 
-    /** attendance counts only this cohort's sessions; all zero before the first session. */
+    /** attendance counts the class days of the student's group during their enrolment. */
     public record StudentSummary(
             UUID studentId,
             String studentName,
+            UUID groupId,
+            String groupName,
+            UUID trackId,
+            String trackName,
             AttendanceSummaryDto attendance,
             List<AlertType> activeAlerts
     ) {}

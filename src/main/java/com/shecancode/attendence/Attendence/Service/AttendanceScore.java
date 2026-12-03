@@ -3,71 +3,105 @@ package com.shecancode.attendence.Attendence.Service;
 import com.shecancode.attendence.Attendence.Enum.AttendanceStatus;
 import com.shecancode.attendence.Attendence.Enum.ProgressColor;
 
-import java.util.List;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.*;
 
 /**
- * The attendance scoring rules, in one place:
+ * A student's score under {@link AttendanceRules}, month by month. Lates reset each
+ * month, so the program total is the sum of the monthly numbers and each month equals
+ * what the stipend service charges for it.
  * <ul>
- *   <li>ABSENT costs 1 point, ABSENT_COMMUNICATED costs 0.5 points.</li>
- *   <li>Every 3 LATE_PRESENT cost 1 point (2 lates cost nothing).</li>
- *   <li>Percentage = points kept / sessions recorded for the student.</li>
+ *   <li>Percentage = (class days - effective absences) / class days.</li>
  *   <li>GREEN at 85% or more, YELLOW above 60%, RED otherwise.</li>
- *   <li>Both absence types count toward the absence totals and streak.</li>
+ *   <li>The streak counts absences of both kinds and unmarked days, newest first.</li>
  * </ul>
  */
 public record AttendanceScore(
-        int sessionsRecorded,
+        int classDays,
+        int present,
+        int late,
         int absent,
         int absentCommunicated,
-        int late,
-        int consecutiveAbsences
+        int unmarked,
+        int effectiveAbsences,
+        int consecutiveAbsences,
+        List<MonthScore> months
 ) {
 
-    public static final int LATES_PER_ABSENCE = 3;
+    public static final int LATES_PER_ABSENCE = AttendanceRules.LATES_PER_ABSENCE;
+
+    public record MonthScore(YearMonth month, AttendanceRules.Tally tally) {
+        public int effectiveAbsences() {
+            return tally.effectiveAbsences();
+        }
+
+        public double percentage() {
+            return tally.percentage();
+        }
+    }
+
+    public static AttendanceScore empty() {
+        return of(List.of(), Map.of());
+    }
 
     /**
-     * @param statusesNewestFirst the student's statuses ordered by session date, newest first
+     * @param classDays days the student's group met within the student's enrolment
+     * @param records   the student's statuses by date within the enrolment
      */
-    public static AttendanceScore of(List<AttendanceStatus> statusesNewestFirst) {
-        int absent = 0, communicated = 0, late = 0, streak = 0;
-        boolean streakOpen = true;
+    public static AttendanceScore of(Collection<LocalDate> classDays, Map<LocalDate, AttendanceStatus> records) {
+        SortedMap<YearMonth, List<LocalDate>> daysByMonth = new TreeMap<>();
+        Set<LocalDate> allDays = new TreeSet<>(classDays);
+        allDays.addAll(records.keySet());
+        allDays.forEach(d -> daysByMonth.computeIfAbsent(YearMonth.from(d), m -> new ArrayList<>()).add(d));
 
-        for (AttendanceStatus status : statusesNewestFirst) {
-            switch (status) {
-                case ABSENT -> absent++;
-                case ABSENT_COMMUNICATED -> communicated++;
-                case LATE_PRESENT -> late++;
-                case PRESENT -> {}
+        List<MonthScore> months = new ArrayList<>();
+        int present = 0, late = 0, absent = 0, communicated = 0, unmarked = 0, effective = 0;
+        for (Map.Entry<YearMonth, List<LocalDate>> month : daysByMonth.entrySet()) {
+            Map<LocalDate, AttendanceStatus> monthRecords = new HashMap<>();
+            for (LocalDate day : month.getValue()) {
+                AttendanceStatus status = records.get(day);
+                if (status != null) monthRecords.put(day, status);
             }
-            if (streakOpen && status.isAbsence()) {
-                streak++;
-            } else {
-                streakOpen = false;
-            }
+            AttendanceRules.Tally tally = AttendanceRules.tally(month.getValue(), monthRecords);
+            months.add(new MonthScore(month.getKey(), tally));
+            present += tally.present();
+            late += tally.late();
+            absent += tally.absent();
+            communicated += tally.absentCommunicated();
+            unmarked += tally.unmarked();
+            effective += tally.effectiveAbsences();
         }
-        return new AttendanceScore(statusesNewestFirst.size(), absent, communicated, late, streak);
+
+        int streak = 0;
+        List<LocalDate> newestFirst = new ArrayList<>(allDays);
+        Collections.reverse(newestFirst);
+        for (LocalDate day : newestFirst) {
+            AttendanceStatus status = records.get(day);
+            if (status == null || status.isAbsence()) streak++;
+            else break;
+        }
+
+        return new AttendanceScore(allDays.size(), present, late, absent, communicated, unmarked, effective,
+                streak, List.copyOf(months));
     }
 
-    /** On-time attendance (not late, not absent). */
-    public int present() {
-        return sessionsRecorded - absent - absentCommunicated - late;
+    /** Days with a record (any status). */
+    public int sessionsRecorded() {
+        return present + late + absent + absentCommunicated;
     }
 
-    public int totalAbsences() {
-        return absent + absentCommunicated;
-    }
-
-    public double pointsLost() {
-        return absent + absentCommunicated * 0.5 + (late / LATES_PER_ABSENCE);
+    public int pointsLost() {
+        return effectiveAbsences;
     }
 
     public double pointsKept() {
-        return sessionsRecorded - pointsLost();
+        return classDays - effectiveAbsences;
     }
 
     public double percentage() {
-        if (sessionsRecorded == 0) return 100.0;
-        return pointsKept() * 100.0 / sessionsRecorded;
+        if (classDays == 0) return 100.0;
+        return pointsKept() * 100.0 / classDays;
     }
 
     public ProgressColor color() {

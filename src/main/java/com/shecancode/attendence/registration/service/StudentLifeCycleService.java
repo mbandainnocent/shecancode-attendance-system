@@ -1,7 +1,8 @@
 package com.shecancode.attendence.registration.service;
 
-import com.shecancode.attendence.Attendence.Model.Attendance;
-import com.shecancode.attendence.Attendence.Repo.AttendanceRepository;
+import com.shecancode.attendence.Attendence.Service.AttendanceScoreService;
+import com.shecancode.attendence.registration.dao.StudentPlacementRequest;
+
 import com.shecancode.attendence.Attendence.Service.AttendanceScore;
 import com.shecancode.attendence.Attendence.dao.AttendanceSummaryDto;
 import com.shecancode.attendence.auth.model.AppUser;
@@ -27,7 +28,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -58,19 +61,25 @@ public class StudentLifeCycleService {
 
     private final StudentRepository repository;
     private final UserRepository userRepository;
-    private final AttendanceRepository attendanceRepository;
     private final StudentProfileRepository profileRepository;
     private final StudentProfileService profileService;
+    private final AttendanceScoreService scoreService;
+    private final StudentSyncPublisher syncPublisher;
+    private final Clock clock;
 
     public StudentLifeCycleService(StudentRepository repository, UserRepository userRepository,
-                                   AttendanceRepository attendanceRepository,
                                    StudentProfileRepository profileRepository,
-                                   StudentProfileService profileService) {
+                                   StudentProfileService profileService,
+                                   AttendanceScoreService scoreService,
+                                   StudentSyncPublisher syncPublisher,
+                                   Clock clock) {
         this.repository = repository;
         this.userRepository = userRepository;
-        this.attendanceRepository = attendanceRepository;
         this.profileRepository = profileRepository;
         this.profileService = profileService;
+        this.scoreService = scoreService;
+        this.syncPublisher = syncPublisher;
+        this.clock = clock;
     }
 
     /** All filters are optional; results are ordered by name. */
@@ -88,9 +97,7 @@ public class StudentLifeCycleService {
     @Transactional(readOnly = true)
     public StudentDetailResponse getStudent(UUID studentId) {
         Student student = findStudent(studentId);
-        List<Attendance> history = student.getProgram() == null ? List.of()
-                : attendanceRepository.findHistory(studentId, student.getProgram().getId());
-        AttendanceScore score = AttendanceScore.of(history.stream().map(Attendance::getAttendanceStatus).toList());
+        AttendanceScore score = scoreService.score(student);
         StudentProfile profile = profileRepository.findByStudent_Id(studentId).orElse(null);
         return new StudentDetailResponse(StudentMapper.toDTO(student, profile), AttendanceSummaryDto.of(score));
     }
@@ -104,8 +111,37 @@ public class StudentLifeCycleService {
                     "Cannot change a student from " + student.getStatus() + " to " + newStatus);
         }
         student.setStatus(newStatus);
+        student.setStatusVersion(student.getStatusVersion() + 1);
+        if (newStatus == Status.DROPPED_OUT) {
+            // Last day of enrolment: attendance and stipend stop counting after it.
+            student.setLeftOn(LocalDate.now(clock));
+        }
         log.info("Student {} is now {}", studentId, newStatus);
-        return StudentMapper.toDTO(repository.save(student));
+        Student saved = repository.save(student);
+        if (newStatus == Status.DROPPED_OUT) {
+            syncPublisher.studentChanged(saved);
+            syncPublisher.statusChanged(saved);
+        }
+        return StudentMapper.toDTO(saved);
+    }
+
+    /** Moves a student to another group and/or track of their cohort. Past records keep their group. */
+    @Transactional
+    public StudentResponseDao changePlacement(UUID studentId, StudentPlacementRequest request) {
+        Student student = findStudent(studentId);
+        requireWritable(student);
+        if (student.getCohort() == null) {
+            throw new IllegalArgumentException("Student " + studentId + " is not in a cohort");
+        }
+        CohortGroupService.Placement placement =
+                CohortGroupService.resolvePlacement(student.getCohort(), request.getGroupId(), request.getTrackId());
+        student.setGroup(placement.group());
+        student.setTrack(placement.track());
+        Student saved = repository.save(student);
+        syncPublisher.studentChanged(saved);
+        log.info("Student {} placed in group '{}', track '{}'", studentId,
+                placement.group().getName(), placement.track().getName());
+        return StudentMapper.toDTO(saved);
     }
 
     @Transactional

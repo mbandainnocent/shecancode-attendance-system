@@ -1,6 +1,7 @@
 package com.shecancode.attendence.Attendence.Kafka;
 
 import com.shecancode.attendence.registration.Event.StudentRegisteredEvent;
+import com.shecancode.attendence.registration.Event.StudentStatusChangedEvent;
 import com.shecancode.attendence.Attendence.Event.OutboxRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,6 +64,8 @@ public class AttendanceEventPublisher {
             case STUDENT_REGISTERED -> producer.sendStudentRegisteredEvent(
                     objectMapper.readValue(outbox.getPayload(),
                             StudentRegisteredEvent.class)).get();
+            case STUDENT_STATUS_CHANGED -> producer.sendStudentStatusChangedEvent(
+                    objectMapper.readValue(outbox.getPayload(), StudentStatusChangedEvent.class)).get();
             case ATTENDANCE_RECORDED, ATTENDANCE_UPDATED -> producer.sendAttendanceEvent(
                     objectMapper.readValue(outbox.getPayload(), AttendanceEvent.class)).get();
             case ATTENDANCE_ALERT_TRIGGERED -> producer.sendAlertEvent(

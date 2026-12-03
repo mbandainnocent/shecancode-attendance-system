@@ -42,13 +42,15 @@ public class CohortService {
     private final CohortRepository cohortRepository;
     private final ProgramRepository programRepository;
     private final StudentRepository studentRepository;
+    private final StudentSyncPublisher syncPublisher;
     private final Clock clock;
 
     public CohortService(CohortRepository cohortRepository, ProgramRepository programRepository,
-                         StudentRepository studentRepository, Clock clock) {
+                         StudentRepository studentRepository, StudentSyncPublisher syncPublisher, Clock clock) {
         this.cohortRepository = cohortRepository;
         this.programRepository = programRepository;
         this.studentRepository = studentRepository;
+        this.syncPublisher = syncPublisher;
         this.clock = clock;
     }
 
@@ -88,7 +90,11 @@ public class CohortService {
                 .program(program)
                 .stipendEligible(cohortRequestDao.getStipendEligible())
                 .stipendAmount(cohortRequestDao.getStipendAmount())
+                .stipendCurrency(cohortRequestDao.getStipendCurrency() != null
+                        ? cohortRequestDao.getStipendCurrency() : Cohort.DEFAULT_CURRENCY)
                 .build();
+        // "Will this cohort have groups?" is answered before the dates; no answer means no groups.
+        CohortGroupService.buildStructure(cohort, cohortRequestDao.getHasGroups(), cohortRequestDao.getGroups());
 
         Cohort savedCohort = cohortRepository.save(cohort);
         log.info("Cohort created successfully: {}", LoggingUtils.sanitizeForLogging(savedCohort.getCohortNumber()));
@@ -138,6 +144,9 @@ public class CohortService {
         }
         validateStipend(eligible, amount);
         cohort.setStipendAmount(amount);
+        if (request.getStipendCurrency() != null) {
+            cohort.setStipendCurrency(request.getStipendCurrency());
+        }
         cohort.setCohortNumber(request.getCohortNumber());
         cohort.setStartDate(request.getStartDate());
         cohort.setEndDate(request.getEndDate());
@@ -145,7 +154,11 @@ public class CohortService {
             cohort.setStipendEligible(request.getStipendEligible());
         }
         log.info("Cohort [{}] updated", cohortId);
-        return CohortMapper.toCohortResponseDao(cohortRepository.save(cohort));
+        Cohort saved = cohortRepository.save(cohort);
+        // Dates and stipend settings are copied into the stipend service per student.
+        syncPublisher.studentsChanged(
+                studentRepository.findByCohort_IdAndDeletedAtIsNullOrderByStudentFirstNameAscStudentLastNameAsc(cohortId));
+        return CohortMapper.toCohortResponseDao(saved);
     }
 
     /** CLOSED makes the cohort read-only. It cannot be reopened while its program is closed. */
