@@ -19,4 +19,7 @@ public class InvitedAccountResponse {
     private String fullName;
     private Role role;
     private AccountStatus accountStatus;
+    // The account always exists once this is returned (201). False when the invitation email could
+    // not be sent: resend it with POST /api/v1/auth/resend-activation.
+    private boolean invitationEmailSent;
 }

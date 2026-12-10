@@ -13,6 +13,8 @@ public interface AttendanceSessionRepository extends JpaRepository<AttendanceSes
 
     boolean existsByGroupId(UUID groupId);
 
+    boolean existsByCohort_Id(UUID cohortId);
+
     Optional<AttendanceSession> findByGroupIdAndSessionDate(UUID groupId, LocalDate sessionDate);
 
     List<AttendanceSession> findByGroupIdInAndSessionDateBetween(Collection<UUID> groupIds, LocalDate from, LocalDate to);

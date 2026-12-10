@@ -9,6 +9,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -35,11 +37,23 @@ public interface StudentRepository extends JpaRepository<Student, UUID>, JpaSpec
 
     long countByProgram_IdAndStatusAndDeletedAtIsNull(UUID programId, Status status);
 
+    long countByCohort_IdAndStatusAndDeletedAtIsNull(UUID cohortId, Status status);
+
+    /** (programId, number of students with this status), for list views without one query per program. */
+    @Query("select s.program.id, count(s) from Student s where s.deletedAt is null and s.status = :status "
+            + "group by s.program.id")
+    List<Object[]> countByProgramWithStatus(@Param("status") Status status);
+
+    /** (cohortId, number of students with this status). */
+    @Query("select s.cohort.id, count(s) from Student s where s.deletedAt is null and s.status = :status "
+            + "group by s.cohort.id")
+    List<Object[]> countByCohortWithStatus(@Param("status") Status status);
+
     @Override
-    @EntityGraph(attributePaths = {"program", "cohort"})
+    @EntityGraph(attributePaths = {"program", "cohort", "user"})
     Page<Student> findAll(Specification<Student> spec, Pageable pageable);
 
     @Override
-    @EntityGraph(attributePaths = {"program", "cohort"})
+    @EntityGraph(attributePaths = {"program", "cohort", "user"})
     List<Student> findAll(Specification<Student> spec, Sort sort);
 }

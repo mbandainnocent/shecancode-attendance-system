@@ -13,6 +13,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class AuthResponse {
     private String accessToken;
+    // Also set as an HttpOnly cookie. Omitted here once app.auth.refresh-token-in-body is false.
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private String refreshToken;
     private String tokenType;
     // Access token lifetime in seconds, for the client to schedule its own refresh.

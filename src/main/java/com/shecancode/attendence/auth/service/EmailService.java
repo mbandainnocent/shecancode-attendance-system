@@ -97,6 +97,17 @@ public class EmailService {
         send(toEmail, "Activate your " + appName + " finance account", html);
     }
 
+    public void sendPasswordReset(String toEmail, String resetUrl, Instant expiresAt) {
+        Context ctx = new Context();
+        ctx.setVariable("appName", appName);
+        ctx.setVariable("email", toEmail);
+        ctx.setVariable("resetUrl", resetUrl);
+        ctx.setVariable("expiresAt", EXPIRY_FMT.format(expiresAt));
+
+        String html = templateEngine.process("email/password-reset", ctx);
+        send(toEmail, "Reset your " + appName + " password", html);
+    }
+
     public void sendAbsenceAlertToStudent(String toEmail, String studentName, String programName,
                                           String cohortNumber, List<String> reasons) {
         Context ctx = new Context();

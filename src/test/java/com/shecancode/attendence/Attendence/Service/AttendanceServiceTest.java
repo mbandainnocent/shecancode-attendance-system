@@ -96,6 +96,7 @@ class AttendanceServiceTest {
         lenient().when(sessionRepository.saveAndFlush(any())).thenAnswer(inv -> {
             AttendanceSession s = inv.getArgument(0);
             s.setId(UUID.randomUUID());
+            s.setVersion(0L); // as Hibernate does on insert
             return s;
         });
         lenient().when(outboxEventFactory.createAttendanceOutboxEvent(any())).thenReturn(new OutboxEvent());
@@ -117,14 +118,14 @@ class AttendanceServiceTest {
 
     private AttendanceSession existingSession(LocalDate date) {
         AttendanceSession session = AttendanceSession.builder().id(UUID.randomUUID()).cohort(cohort).program(program)
-                .group(group).sessionDate(date).takenByName("Trainer T").build();
+                .group(group).sessionDate(date).takenByName("Trainer T").version(0L).build();
         when(sessionRepository.findByGroupIdAndSessionDate(group.getId(), date)).thenReturn(Optional.of(session));
         return session;
     }
 
     private static StudentAttendanceRequestDto entry(Student s, AttendanceStatus status) {
         return StudentAttendanceRequestDto.builder().studentId(s.getId()).attendanceStatus(status)
-                .checkInTime(status.requiresCheckInTime() ? LocalTime.of(9, 0) : null).build();
+                .checkInTime(status.allowsCheckInTime() ? LocalTime.of(9, 0) : null).build();
     }
 
     private static AttendanceRegisterRequest register(StudentAttendanceRequestDto... entries) {
@@ -170,13 +171,80 @@ class AttendanceServiceTest {
     }
 
     @Test
-    void givenPresentWithoutCheckInTime_whenSaving_thenRejected() {
+    void givenPresentWithoutCheckInTime_whenSaving_thenSavedWithoutATime() {
         Student s = student(Status.ACTIVE, cohort);
         StudentAttendanceRequestDto dto = StudentAttendanceRequestDto.builder()
                 .studentId(s.getId()).attendanceStatus(AttendanceStatus.PRESENT).build();
+        when(sessionRepository.findByGroupIdAndSessionDate(group.getId(), TODAY)).thenReturn(Optional.empty());
+        when(studentRepository.findAllById(anyList())).thenReturn(List.of(s));
 
-        assertThrows(IllegalArgumentException.class, () -> service.saveRegister(
-                program.getId(), cohort.getId(), null, TODAY, register(dto), trainer));
+        AttendanceRegisterResponse response = service.saveRegister(
+                program.getId(), cohort.getId(), null, TODAY, register(dto), trainer);
+
+        assertEquals(1, response.getRecords().size());
+        assertEquals("PRESENT", response.getRecords().get(0).getAttendanceStatus());
+        assertNull(response.getRecords().get(0).getCheckInTime());
+    }
+
+    @Test
+    void givenCheckInTimeLaterToday_whenSaving_thenRejectedAsAFieldError() {
+        Student s = student(Status.ACTIVE, cohort);
+        StudentAttendanceRequestDto dto = StudentAttendanceRequestDto.builder()
+                .studentId(s.getId()).attendanceStatus(AttendanceStatus.PRESENT).checkInTime(LocalTime.of(11, 0)).build();
+
+        var error = assertThrows(com.shecancode.attendence.registration.Exception.FieldValidationException.class,
+                () -> service.saveRegister(program.getId(), cohort.getId(), null, TODAY, register(dto), trainer));
+        assertEquals("students[0].checkInTime", error.getFieldErrors().get(0).field());
+    }
+
+    @Test
+    void givenAStaleRevision_whenSaving_thenRefusedWithoutWriting() {
+        Student s = student(Status.ACTIVE, cohort);
+        AttendanceSession session = existingSession(TODAY);
+        session.setVersion(2L); // revision 3
+
+        var error = assertThrows(com.shecancode.attendence.Attendence.Exception.RegisterChangedException.class,
+                () -> service.saveRegister(program.getId(), cohort.getId(), null, TODAY,
+                        register(entry(s, AttendanceStatus.ABSENT)), admin, 2L));
+
+        assertEquals(3L, error.getCurrentRevision());
+        verify(attendanceRepository, never()).saveAllAndFlush(any());
+    }
+
+    @Test
+    void givenTheCurrentRevision_whenSaving_thenSaved() {
+        Student s = student(Status.ACTIVE, cohort);
+        AttendanceSession session = existingSession(TODAY);
+        session.setVersion(2L);
+        when(attendanceRepository.findBySessionId(session.getId())).thenReturn(List.of());
+        when(studentRepository.findAllById(anyList())).thenReturn(List.of(s));
+
+        AttendanceRegisterResponse response = service.saveRegister(program.getId(), cohort.getId(), null, TODAY,
+                register(entry(s, AttendanceStatus.ABSENT)), admin, 3L);
+
+        assertEquals(1, response.getRecords().size());
+    }
+
+    @Test
+    void givenNoRegisterYet_thenRevisionZeroIsCurrent() {
+        Student s = student(Status.ACTIVE, cohort);
+        when(sessionRepository.findByGroupIdAndSessionDate(group.getId(), TODAY)).thenReturn(Optional.empty());
+        when(studentRepository.findAllById(anyList())).thenReturn(List.of(s));
+        AttendanceRegisterRequest request = register(entry(s, AttendanceStatus.ABSENT));
+        request.setExpectedRevision(0L);
+        doAnswer(inv -> {
+            AttendanceSession saved = inv.getArgument(0);
+            // A preset @Version makes Spring Data merge instead of insert (breaking the new register).
+            assertNull(saved.getVersion(), "a new register must reach the repository without a version");
+            saved.setId(UUID.randomUUID());
+            saved.setVersion(0L);
+            return saved;
+        }).when(sessionRepository).saveAndFlush(any());
+
+        AttendanceRegisterResponse response = service.saveRegister(program.getId(), cohort.getId(), null, TODAY,
+                request, trainer);
+
+        assertEquals(1L, response.getRevision());
     }
 
     @Test

@@ -7,9 +7,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * A single-use, expiring account-activation token issued when an admin invites a
- * user. Kept in its own table so a user can have a history of tokens (e.g. after a
- * resend) while only the latest unused, unexpired one is valid.
+ * A single-use, expiring token sent by email: an account activation (invitation) or a
+ * password reset, as {@link #purpose} says. Kept in its own table so a user can have a
+ * history of tokens (e.g. after a resend) while only the latest unused, unexpired one of
+ * each purpose is valid. The token is 256 random bits, so it cannot be guessed.
  */
 @Entity
 @Table(name = "activation_token", indexes = {
@@ -43,6 +44,16 @@ public class ActivationToken {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    // Null on rows from before purposes existed: those were all activations.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purpose", length = 32)
+    private TokenPurpose purpose;
+
+    @Transient
+    public TokenPurpose effectivePurpose() {
+        return purpose == null ? TokenPurpose.ACTIVATION : purpose;
+    }
 
     @Transient
     public boolean isExpired() {

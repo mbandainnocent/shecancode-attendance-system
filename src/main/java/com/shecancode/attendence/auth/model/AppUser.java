@@ -49,6 +49,12 @@ public class AppUser implements UserDetails {
     @Builder.Default
     private AccountStatus accountStatus = AccountStatus.ACTIVE;
 
+    // When the account was created (invited or registered). Null for accounts created before
+    // this was recorded.
+    @org.hibernate.annotations.CreationTimestamp
+    @Column(name = "created_at", updatable = false)
+    private java.time.Instant createdAt;
+
     @Column(name = "bio", length = 500)
     private String bio;
 

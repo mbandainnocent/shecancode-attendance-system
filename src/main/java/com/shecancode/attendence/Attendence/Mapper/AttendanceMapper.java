@@ -11,6 +11,9 @@ import com.shecancode.attendence.registration.Model.Cohort;
 import com.shecancode.attendence.registration.Model.Student;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 
 public class AttendanceMapper {
@@ -35,14 +38,24 @@ public class AttendanceMapper {
     /** Copies the editable fields of an entry onto a (new or existing) attendance row. */
     public static void applyEntry(Attendance attendance, StudentAttendanceRequestDto dto, AppUser recorder) {
         attendance.setAttendanceStatus(dto.getAttendanceStatus());
-        // Absent students have no check-in time.
-        attendance.setCheckInTime(dto.getAttendanceStatus().requiresCheckInTime() ? dto.getCheckInTime() : null);
+        // Absent students have no check-in time; present/late may have one (optional).
+        attendance.setCheckInTime(dto.getAttendanceStatus().allowsCheckInTime() ? dto.getCheckInTime() : null);
         attendance.setRemarks(dto.getRemarks());
         attendance.setRecordedById(recorder.getId());
         attendance.setRecordedByName(displayName(recorder));
     }
 
-    public static AttendanceResponse toResponseDTO(Attendance attendance, LocalDate today) {
+    /**
+     * Created/updated times are stored as server-local wall-clock values (LocalDateTime.now()), so they
+     * are read in the server's zone and sent with an explicit offset in the programme's zone. Sending
+     * them bare made a server running in UTC show 21:41 for a register changed at 23:41 Kigali time.
+     */
+    static OffsetDateTime toBusinessTime(LocalDateTime serverLocal, ZoneId businessZone) {
+        return serverLocal == null ? null
+                : serverLocal.atZone(ZoneId.systemDefault()).withZoneSameInstant(businessZone).toOffsetDateTime();
+    }
+
+    public static AttendanceResponse toResponseDTO(Attendance attendance, LocalDate today, ZoneId businessZone) {
         Cohort cohort = attendance.getCohort();
         LocalDate graduationDate = cohort.getEndDate();
 
@@ -64,8 +77,8 @@ public class AttendanceMapper {
                         (int) Math.max(0, ChronoUnit.DAYS.between(today, graduationDate)))
                 .recordedById(attendance.getRecordedById())
                 .recordedByName(attendance.getRecordedByName())
-                .createdAt(attendance.getCreatedAt())
-                .updatedAt(attendance.getUpdatedAt())
+                .createdAt(toBusinessTime(attendance.getCreatedAt(), businessZone))
+                .updatedAt(toBusinessTime(attendance.getUpdatedAt(), businessZone))
                 .build();
     }
 

@@ -39,6 +39,9 @@ class CohortServiceTest {
     @Mock
     private StudentSyncPublisher syncPublisher;
 
+    @Mock
+    private com.shecancode.attendence.Attendence.Repo.AttendanceSessionRepository sessionRepository;
+
     @InjectMocks
     private CohortService cohortService;
 
@@ -144,5 +147,73 @@ class CohortServiceTest {
         assertNull(cohortService.updateCohort(id, cohortRequestToTest).getStipendAmount());
         cohortRequestToTest.setStipendEligible(true);
         assertThrows(IllegalArgumentException.class, () -> cohortService.updateCohort(id, cohortRequestToTest));
+    }
+
+    @Test
+    void cohortDatesMustLieWithinTheProgramsDates() {
+        program.setProgramStartDate(LocalDate.of(2026, 1, 1));
+        program.setProgramEndDate(LocalDate.of(2026, 6, 30));
+        cohortRequestToTest.setStartDate(LocalDate.of(2025, 12, 1));
+        cohortRequestToTest.setEndDate(LocalDate.of(2026, 7, 31));
+        when(programRepository.findByIdAndDeletedAtIsNull(programId)).thenReturn(Optional.of(program));
+
+        var error = assertThrows(com.shecancode.attendence.registration.Exception.FieldValidationException.class,
+                () -> cohortService.createCohort(cohortRequestToTest));
+
+        assertEquals(java.util.List.of("startDate", "endDate"),
+                error.getFieldErrors().stream().map(e -> e.field()).toList());
+        verify(cohortRepository, never()).save(any());
+    }
+
+    @Test
+    void endBeforeStartIsAFieldError() {
+        cohortRequestToTest.setStartDate(LocalDate.of(2026, 3, 1));
+        cohortRequestToTest.setEndDate(LocalDate.of(2026, 2, 1));
+        when(programRepository.findByIdAndDeletedAtIsNull(programId)).thenReturn(Optional.of(program));
+
+        var error = assertThrows(com.shecancode.attendence.registration.Exception.FieldValidationException.class,
+                () -> cohortService.createCohort(cohortRequestToTest));
+
+        assertEquals("endDate", error.getFieldErrors().get(0).field());
+    }
+
+    @Test
+    void aCohortWithAttendanceCannotMoveToAnotherProgram() {
+        UUID id = UUID.randomUUID();
+        Program other = Program.builder().id(UUID.randomUUID()).programName("Frontend").build();
+        Cohort cohort = Cohort.builder().id(id).cohortNumber("C10").program(program).stipendEligible(false)
+                .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 5, 1)).build();
+        when(cohortRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(cohort));
+        when(programRepository.findByIdAndDeletedAtIsNull(other.getId())).thenReturn(Optional.of(other));
+        when(sessionRepository.existsByCohort_Id(id)).thenReturn(true);
+        cohortRequestToTest.setProgramId(other.getId());
+
+        assertThrows(com.shecancode.attendence.registration.Exception.ResourceInUseException.class,
+                () -> cohortService.updateCohort(id, cohortRequestToTest));
+        assertEquals(program, cohort.getProgram());
+    }
+
+    @Test
+    void aCohortWithoutAttendanceMovesWithItsStudents() {
+        UUID id = UUID.randomUUID();
+        Program other = Program.builder().id(UUID.randomUUID()).programName("Frontend").build();
+        Cohort cohort = Cohort.builder().id(id).cohortNumber("C10").program(program).stipendEligible(true)
+                .stipendAmount(new BigDecimal("50000.00"))
+                .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 5, 1)).build();
+        var student = com.shecancode.attendence.registration.Model.Student.builder()
+                .id(UUID.randomUUID()).cohort(cohort).program(program).build();
+        when(cohortRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(cohort));
+        when(programRepository.findByIdAndDeletedAtIsNull(other.getId())).thenReturn(Optional.of(other));
+        when(sessionRepository.existsByCohort_Id(id)).thenReturn(false);
+        when(studentRepository.findByCohort_IdAndDeletedAtIsNullOrderByStudentFirstNameAscStudentLastNameAsc(id))
+                .thenReturn(java.util.List.of(student));
+        when(cohortRepository.save(any(Cohort.class))).thenAnswer(i -> i.getArgument(0));
+        cohortRequestToTest.setProgramId(other.getId());
+
+        CohortResponseDao moved = cohortService.updateCohort(id, cohortRequestToTest);
+
+        assertEquals(other.getId(), moved.getProgramId());
+        assertEquals(other, student.getProgram());
+        verify(syncPublisher).studentsChanged(java.util.List.of(student));
     }
 }

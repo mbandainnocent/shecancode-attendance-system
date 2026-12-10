@@ -166,6 +166,8 @@ CREATE TABLE attendance_session (
                             taken_by_name VARCHAR(255) NOT NULL,
                             created_at TIMESTAMP NOT NULL,
                             updated_at TIMESTAMP,
+                            -- Optimistic lock: +1 on every change to the register (see AttendanceSession.version)
+                            version BIGINT NOT NULL DEFAULT 0,
 
                             CONSTRAINT fk_session_cohort
                                 FOREIGN KEY (cohort_id)
@@ -291,7 +293,8 @@ CREATE TABLE app_user (
                           account_status VARCHAR(50),
                           bio VARCHAR(500),
                           profile_picture_url VARCHAR(1000),
-                          profile_picture_public_id VARCHAR(255)
+                          profile_picture_public_id VARCHAR(255),
+                          created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
 
 -- Deferred FK: student.user_id -> app_user (app_user is created after student above)
@@ -309,6 +312,8 @@ CREATE TABLE activation_token (
                           expires_at TIMESTAMP NOT NULL,
                           used_at TIMESTAMP,
                           created_at TIMESTAMP NOT NULL,
+                          -- ACTIVATION (invitation) or PASSWORD_RESET: a token only works for its purpose
+                          purpose VARCHAR(32) DEFAULT 'ACTIVATION',
 
                           CONSTRAINT fk_activation_token_user
                               FOREIGN KEY (user_id)

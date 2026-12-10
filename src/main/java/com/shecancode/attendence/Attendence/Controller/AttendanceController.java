@@ -21,6 +21,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -73,7 +74,10 @@ public class AttendanceController {
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is a STUDENT, or a TRAINER saving a day other than today", content = @Content),
             @ApiResponse(responseCode = "404", description = "Cohort not found", content = @Content),
-            @ApiResponse(responseCode = "409", description = "Cohort is closed, or someone else saved this register at the same moment", content = @Content)
+            @ApiResponse(responseCode = "409", description = "Cohort is closed, or someone else saved this register at the same moment", content = @Content),
+            @ApiResponse(responseCode = "412", description = "If-Match / expectedRevision is not the register's current "
+                    + "revision: someone else changed it since you loaded it. The current revision is in the ETag header.",
+                    content = @Content)
     })
     @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
     public ResponseEntity<AttendanceRegisterResponse> saveRegister(
@@ -82,10 +86,31 @@ public class AttendanceController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @Parameter(description = "Group the register is for; optional when the cohort has one group")
             @RequestParam(required = false) UUID groupId,
+            @Parameter(description = "Optional: the register's ETag (revision) from GET, e.g. \"3\". The save is refused "
+                    + "with 412 when the register has changed since.")
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
             @Valid @RequestBody AttendanceRegisterRequest request,
             @AuthenticationPrincipal AppUser caller) {
 
-        return ResponseEntity.ok(attendanceService.saveRegister(programId, cohortId, groupId, date, request, caller));
+        AttendanceRegisterResponse saved = attendanceService.saveRegister(
+                programId, cohortId, groupId, date, request, caller, parseRevision(ifMatch));
+        return ResponseEntity.ok().eTag(Long.toString(saved.getRevision())).body(saved);
+    }
+
+    /** An If-Match value ("3", W/"3" or 3) as a revision; null when absent or "*". */
+    static Long parseRevision(String ifMatch) {
+        if (ifMatch == null || ifMatch.isBlank() || ifMatch.trim().equals("*")) {
+            return null;
+        }
+        String value = ifMatch.trim();
+        if (value.startsWith("W/")) value = value.substring(2);
+        value = value.replace("\"", "").trim();
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            throw new com.shecancode.attendence.registration.Exception.FieldValidationException(
+                    "If-Match", "Must be the register's revision (ETag) as returned by GET");
+        }
     }
 
     @PutMapping("/sessions/{date}/students/{studentId}")
@@ -115,7 +140,9 @@ public class AttendanceController {
 
     @GetMapping("/sessions/{date}")
     @Operation(summary = "Get the register for a date (ADMIN or TRAINER)",
-            description = "Lists every enrolled student with their status for the date; students not marked yet have a null status.")
+            description = "Lists every enrolled student with their status for the date; students not marked yet have a null status. "
+                    + "`revision` (also the ETag header) identifies this version of the register: send it back as If-Match "
+                    + "when saving to avoid overwriting someone else's changes.")
     @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<CohortRegisterResponse> getRegister(
             @PathVariable UUID programId,
@@ -124,7 +151,8 @@ public class AttendanceController {
             @Parameter(description = "Group the register is for; optional when the cohort has one group")
             @RequestParam(required = false) UUID groupId) {
 
-        return ResponseEntity.ok(attendanceService.getRegister(programId, cohortId, groupId, date));
+        CohortRegisterResponse register = attendanceService.getRegister(programId, cohortId, groupId, date);
+        return ResponseEntity.ok().eTag(Long.toString(register.getRevision())).body(register);
     }
 
     @GetMapping

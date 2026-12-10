@@ -18,4 +18,8 @@ public class UserProfileResponse {
     private String bio;
     // Null when the user has not uploaded a picture.
     private String profilePictureUrl;
+    // When the account was created; null for accounts created before this was recorded.
+    private java.time.Instant createdAt;
+    // False until the invitation has been accepted (account activated).
+    private boolean enabled;
 }

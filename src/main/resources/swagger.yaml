@@ -82,30 +82,162 @@ paths:
   /api/v1/auth/refresh:
     post:
       tags: [Authentication]
-      summary: Get a new access token using a refresh token
+      summary: Get a new access token using the refresh token
       description: >
-        Public endpoint. Exchanges a valid refresh token for a new access token
-        and a new (rotated) refresh token. The refresh token presented is
-        revoked as soon as it is used.
+        Public endpoint. Browsers send the refresh token in the HttpOnly `scc_refresh` cookie set by
+        login/activate/refresh (call with credentials included); other clients may send it in the body.
+        Rotates the refresh token (new cookie). Each refresh token works once: presenting a spent one
+        ends the whole session. Sessions end when not refreshed within the idle limit, or at the
+        absolute limit after login. 401 means sign in again; 5xx means retry later and keep the session.
       operationId: refresh
       security: []
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/RefreshTokenRequest'
       responses:
         '200':
-          description: New access and refresh tokens returned
+          description: New access token returned; refresh cookie rotated
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: scc_refresh=...; Path=/api/v1/auth; HttpOnly; Secure; SameSite=Strict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
-        '400':
-          description: Missing refresh token
         '401':
-          description: Refresh token is invalid, expired, revoked, or the account is disabled
+          description: Refresh token missing, invalid, expired, already used or revoked, session ended, or account disabled
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Sign out (revoke this session's refresh tokens and clear the cookie)
+      description: Always 204. The access token stays valid until it expires (15 minutes by default).
+      operationId: logout
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '204':
+          description: Signed out
+
+  /api/v1/auth/logout-all:
+    post:
+      tags: [Authentication]
+      summary: Sign out everywhere (revoke every refresh token of the caller)
+      operationId: logoutAll
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Every session revoked
+        '401':
+          description: Missing or invalid access token
+
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [Authentication]
+      summary: Email a one-time password reset link
+      description: >
+        Always 202, whether or not the account exists. The link points to
+        <frontend>/reset-password?token=..., works once, only for password resets, and expires after
+        60 minutes by default. Asking again replaces the previous link.
+      operationId: forgotPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202':
+          description: If the account exists, a reset link is on its way
+        '400':
+          description: Missing or invalid email
+
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Authentication]
+      summary: Set a new password with a reset token
+      description: Signs the account out of every session.
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password, confirmPassword]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8 }
+                confirmPassword: { type: string }
+      responses:
+        '204':
+          description: Password changed
+        '400':
+          description: Passwords do not match / too short, or token invalid, used or expired
+
+  /api/v1/users:
+    get:
+      tags: [User Profile]
+      summary: List user accounts (ADMIN only)
+      operationId: listUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: role, in: query, required: false, schema: { type: string, enum: [ADMIN, TRAINER, STUDENT, FINANCE] } }
+        - { name: search, in: query, required: false, description: Case-insensitive match on email or full name, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer, default: 0 } }
+        - { name: size, in: query, required: false, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200':
+          description: Page of users ({content, page, size, totalElements, totalPages})
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserProfileResponse' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  totalElements: { type: integer, format: int64 }
+                  totalPages: { type: integer }
+        '403':
+          description: Caller is not an ADMIN
+
+  /api/v1/admin/stipend-sync/attendance:
+    post:
+      tags: [Administration]
+      summary: Re-send a cohort's attendance to the stipend service (ADMIN only)
+      description: >
+        Re-queues every attendance record of the cohort dated from..to (inclusive, at most 366 days).
+        The stipend service stores records it is missing, ignores those it already has, and
+        recalculates the affected months (APPROVED/PAID stipends are never changed). Safe to repeat.
+      operationId: resyncAttendance
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: cohortId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '202':
+          description: '{"queued": n}'
 
   /api/v1/auth/activate:
     post:
@@ -951,7 +1083,11 @@ paths:
             format: uuid
       responses:
         '200':
-          description: Student marked as DROPPED_OUT
+          description: Student marked as DROPPED_OUT (leftOn = today); the updated student is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentResponseDao'
         '401':
           description: Missing or invalid JWT
         '403':
@@ -1394,8 +1530,50 @@ components:
         userId: { type: string, format: uuid }
         email: { type: string }
         fullName: { type: string }
-        role: { type: string, enum: [ADMIN, TRAINER, STUDENT] }
+        role: { type: string, enum: [ADMIN, TRAINER, STUDENT, FINANCE] }
         accountStatus: { type: string, enum: [INVITED, PROFILE_INCOMPLETE, PROFILE_COMPLETE, ACTIVE] }
+        invitationEmailSent:
+          type: boolean
+          description: >
+            The account always exists once this is returned (201). False when the invitation email could
+            not be sent; resend it with POST /api/v1/auth/resend-activation.
+
+    UserProfileResponse:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string }
+        fullName: { type: string, nullable: true }
+        role: { type: string, enum: [ADMIN, TRAINER, STUDENT, FINANCE] }
+        accountStatus: { type: string, enum: [INVITED, PROFILE_INCOMPLETE, PROFILE_COMPLETE, ACTIVE] }
+        bio: { type: string, nullable: true }
+        profilePictureUrl: { type: string, nullable: true }
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the account was created; null for accounts created before this was recorded
+        enabled:
+          type: boolean
+          description: False until the invitation has been accepted
+
+    ErrorResponse:
+      type: object
+      description: Body of every error response.
+      properties:
+        timestamp: { type: string, format: date-time, description: UTC }
+        status: { type: integer }
+        error: { type: string }
+        message: { type: string }
+        path: { type: string }
+        fieldErrors:
+          type: array
+          description: Present only for input errors tied to request fields (e.g. startDate, students[0].checkInTime)
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
 
     LoginRequest:
       type: object
@@ -1426,11 +1604,10 @@ components:
 
     RefreshTokenRequest:
       type: object
-      required: [refreshToken]
       properties:
         refreshToken:
           type: string
-          description: The refresh token returned by login, activate, or a previous refresh call
+          description: Optional; browsers send the refresh token in the HttpOnly cookie instead
 
     AuthResponse:
       type: object
@@ -1438,7 +1615,9 @@ components:
         accessToken: { type: string }
         refreshToken:
           type: string
-          description: Long-lived, single-use token; exchange it via POST /api/v1/auth/refresh for a new access token.
+          description: >
+            Also set as the HttpOnly scc_refresh cookie. Omitted from the body once the server runs with
+            APP_AUTH_REFRESH_TOKEN_IN_BODY=false; read nothing from here in browser clients.
         tokenType: { type: string, example: "Bearer" }
         expiresIn:
           type: integer
@@ -1482,6 +1661,10 @@ components:
         readOnly:
           type: boolean
           description: True when the cohort or its program is closed
+        participantCount:
+          type: integer
+          format: int64
+          description: ACTIVE students of the cohort
 
     ProgramRequestDao:
       type: object
@@ -1511,12 +1694,10 @@ components:
         status: { $ref: '#/components/schemas/LifecycleStatus' }
         cohortCount:
           type: integer
-          nullable: true
-          description: Only filled when fetching a single program
+          description: Non-deleted cohorts of the program (lists and single program)
         participantCount:
           type: integer
-          nullable: true
-          description: ACTIVE students; only filled when fetching a single program
+          description: ACTIVE students of the program (lists and single program)
 
     LifecycleStatus:
       type: string
@@ -1719,6 +1900,13 @@ components:
           description: Each student may appear once.
           items:
             $ref: '#/components/schemas/StudentAttendanceRequestDto'
+        expectedRevision:
+          type: integer
+          format: int64
+          nullable: true
+          description: >
+            Optional: the register revision you last read. If the register changed since, the save is
+            refused with 412. Same as sending If-Match with the ETag.
 
     AttendanceResponse:
       type: object
@@ -1790,6 +1978,10 @@ components:
         sessionId: { type: string, format: uuid }
         programId: { type: string, format: uuid }
         cohortId: { type: string, format: uuid }
+        revision:
+          type: integer
+          format: int64
+          description: The register's revision (0 = not taken yet); also the ETag header. Send it back as If-Match.
         sessionDate: { type: string, format: date }
         takenByName:
           type: string
@@ -1817,6 +2009,10 @@ components:
           description: Null when nobody has taken attendance for this date yet
         programId: { type: string, format: uuid }
         cohortId: { type: string, format: uuid }
+        revision:
+          type: integer
+          format: int64
+          description: The register's revision (0 = not taken yet); also the ETag header. Send it back as If-Match.
         sessionDate: { type: string, format: date }
         takenByName: { type: string, nullable: true }
         entries:

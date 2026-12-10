@@ -22,6 +22,9 @@ public class AttendanceRegisterResponse {
     private String groupName;
     private LocalDate sessionDate;
     private String takenByName;
+    // The register's revision (0 = no register yet). Send it back as If-Match (or expectedRevision)
+    // when saving, to be refused with 412 instead of overwriting someone else's changes.
+    private long revision;
 
     private List<AttendanceResponse> records;
     private List<SkippedStudent> skipped;

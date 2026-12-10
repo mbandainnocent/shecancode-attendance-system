@@ -29,6 +29,8 @@ public class CohortResponseDao {
     private BigDecimal stipendAmount;
     private String stipendCurrency;
     private boolean hasGroups;
+    // ACTIVE students of the cohort.
+    private Long participantCount;
     private List<GroupResponse> groups;
 
 }

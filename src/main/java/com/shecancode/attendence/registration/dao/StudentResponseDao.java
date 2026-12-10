@@ -54,6 +54,17 @@ public class StudentResponseDao {
 
     private LocalDate leftOn;
 
+    // Profile photo (uploaded with PUT /api/v1/users/me/profile-picture); null when none.
+    private String photoUrl;
+
+    // When the login account was created (null for accounts created before this was recorded).
+    private java.time.Instant accountCreatedAt;
+
+    // Only on enrolment (POST /api/v1/students): false when the invitation email could not be sent.
+    // The student exists either way; resend with POST /api/v1/auth/resend-activation.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean invitationEmailSent;
+
     // Only filled on single-student views (my profile, student detail); omitted in lists.
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private StudentProfileResponse profile;
