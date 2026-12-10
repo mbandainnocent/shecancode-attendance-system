@@ -35,13 +35,13 @@ public class CohortController {
         this.cohortService = cohortService;
     }
     @GetMapping
-    @Operation(summary = "List cohorts (ADMIN only)", description = "Optionally filter by programId and status.")
+    @Operation(summary = "List cohorts (ADMIN, TRAINER or FINANCE)", description = "Optionally filter by programId and status.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "List returned"),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<CohortResponseDao>> getAllCohorts(
             @RequestParam(required = false) UUID programId,
             @RequestParam(required = false) LifecycleStatus status) {
@@ -50,14 +50,14 @@ public class CohortController {
     }
 
     @GetMapping("/{cohortId}")
-    @Operation(summary = "Get a cohort by id (ADMIN only)")
+    @Operation(summary = "Get a cohort by id (ADMIN, TRAINER or FINANCE)")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Cohort returned"),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
             @ApiResponse(responseCode = "404", description = "Cohort not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<CohortResponseDao> getCohortById(@PathVariable UUID cohortId) {
         log.info("Retrieving cohort [{}]", cohortId);
         return ResponseEntity.ok(cohortService.getCohortById(cohortId));

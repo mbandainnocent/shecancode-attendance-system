@@ -356,7 +356,7 @@ paths:
           description: A cohort with this number already exists
     get:
       tags: [Administration]
-      summary: List cohorts (ADMIN only)
+      summary: List cohorts (ADMIN, TRAINER or FINANCE)
       operationId: getAllCohorts
       security:
         - bearerAuth: []
@@ -388,7 +388,7 @@ paths:
       - $ref: '#/components/parameters/CohortId'
     get:
       tags: [Administration]
-      summary: Get a cohort (ADMIN only)
+      summary: Get a cohort (ADMIN, TRAINER or FINANCE)
       operationId: getCohortById
       security:
         - bearerAuth: []
@@ -582,7 +582,7 @@ paths:
           description: Caller is not an ADMIN
     get:
       tags: [Administration]
-      summary: List programs (ADMIN only)
+      summary: List programs (ADMIN, TRAINER or FINANCE)
       operationId: getAllPrograms
       security:
         - bearerAuth: []
@@ -612,7 +612,7 @@ paths:
       - $ref: '#/components/parameters/ProgramId'
     get:
       tags: [Administration]
-      summary: Get a program (ADMIN only)
+      summary: Get a program (ADMIN, TRAINER or FINANCE)
       description: Includes status, number of cohorts and number of participants (ACTIVE students).
       operationId: getProgramById
       security:
@@ -794,7 +794,7 @@ paths:
   /api/v1/students:
     post:
       tags: [Students]
-      summary: Invite a student (ADMIN only)
+      summary: Invite a student (ADMIN or TRAINER)
       description: >
         Creates a PENDING student and a disabled login account from an email, program
         and cohort, then emails the student an activation link. The program and cohort
@@ -820,7 +820,7 @@ paths:
         '401':
           description: Missing or invalid JWT
         '403':
-          description: Caller is not an ADMIN
+          description: Caller is not an ADMIN or TRAINER
         '404':
           description: Cohort or program not found
         '409':

@@ -17,6 +17,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.shecancode.attendence.auth.model.AppUser;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -35,23 +37,28 @@ public class StudentController {
     }
 
     @PostMapping
-    @Operation(tags = {"Students"}, summary = "Invite a student (ADMIN only)",
-            description = "Creates a PENDING student and a disabled login account from an email, program " +
-                    "and cohort, then emails the student an activation link. The program and cohort must already " +
-                    "exist, and the cohort must belong to the program.")
+    @Operation(tags = {"Students"}, summary = "Invite a student (ADMIN or TRAINER)",
+            description = "Creates a PENDING student and a disabled login account from an email, program, " +
+                    "cohort and (when the cohort has groups) group, then emails the student an activation link. " +
+                    "An admin sets up the program, cohort and groups first: the cohort must exist, belong to " +
+                    "the program and be open.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Student invited. The account always exists; "
                     + "invitationEmailSent is false when the email could not be sent (resend via /api/v1/auth/resend-activation)"),
-            @ApiResponse(responseCode = "400", description = "Validation failed, or cohort does not belong to program", content = @Content),
+            @ApiResponse(responseCode = "400", description = "Validation failed, cohort does not belong to program, "
+                    + "group/track invalid, or enrolledOn outside the cohort's dates", content = @Content),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
-            @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN or TRAINER", content = @Content),
             @ApiResponse(responseCode = "404", description = "Cohort or program not found", content = @Content),
-            @ApiResponse(responseCode = "409", description = "A student with this email already exists", content = @Content)
+            @ApiResponse(responseCode = "409", description = "A student with this email already exists, or the "
+                    + "cohort is closed", content = @Content)
     })
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<StudentResponseDao> addStudent(@Valid @RequestBody AdminCreateStudentRequest request){
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    public ResponseEntity<StudentResponseDao> addStudent(@Valid @RequestBody AdminCreateStudentRequest request,
+                                                         @AuthenticationPrincipal AppUser caller) {
         StudentResponseDao registeredStudent = service.createStudentAccount(request);
-        log.info("Student invited successfully");
+        log.info("Student [{}] invited by {} [{}]", registeredStudent.getStudentId(),
+                caller == null ? "unknown" : caller.getRole(), caller == null ? "unknown" : caller.getUsername());
         return new ResponseEntity<>(registeredStudent, HttpStatus.CREATED);
     }
 

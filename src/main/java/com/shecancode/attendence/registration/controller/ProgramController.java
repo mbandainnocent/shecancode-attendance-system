@@ -37,13 +37,13 @@ public class ProgramController {
     }
 
     @GetMapping
-    @Operation(summary = "List all programs (ADMIN only)")
+    @Operation(summary = "List all programs (ADMIN, TRAINER or FINANCE)")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "List returned"),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<ProgramResponseDao>> getAllPrograms(
             @RequestParam(required = false) LifecycleStatus status) {
         log.info("Retrieving all programs");
@@ -51,7 +51,7 @@ public class ProgramController {
     }
 
     @GetMapping("/{programId}")
-    @Operation(summary = "Get a program by id (ADMIN only)",
+    @Operation(summary = "Get a program by id (ADMIN, TRAINER or FINANCE)",
             description = "Includes status, number of cohorts and number of participants (ACTIVE students).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Program returned"),
@@ -59,7 +59,7 @@ public class ProgramController {
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
             @ApiResponse(responseCode = "404", description = "Program not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<ProgramResponseDao> getProgramById(@PathVariable UUID programId) {
         log.info("Retrieving program [{}]", programId);
         return ResponseEntity.ok(programService.getProgramById(programId));
