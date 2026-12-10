@@ -32,12 +32,12 @@ public class FinanceUserController {
                     "their own password on activation. Finance users can view programs, cohorts, students and " +
                     "attendance, but cannot record attendance or add students.")
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Finance user invited; activation email sent"),
+            @ApiResponse(responseCode = "201", description = "Finance user invited. The account always exists; "
+                    + "invitationEmailSent is false when the email could not be sent (resend via /api/v1/auth/resend-activation)"),
             @ApiResponse(responseCode = "400", description = "Validation failed", content = @Content),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
-            @ApiResponse(responseCode = "409", description = "A user with this email already exists", content = @Content),
-            @ApiResponse(responseCode = "502", description = "Invitation email could not be sent", content = @Content)
+            @ApiResponse(responseCode = "409", description = "A user with this email already exists", content = @Content)
     })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<InvitedAccountResponse> inviteFinanceUser(@Valid @RequestBody FinanceInviteRequest request) {

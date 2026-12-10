@@ -115,7 +115,7 @@ public class StudentRegistrationService {
                 .build();
         Student savedStudent = studentRepository.save(student);
 
-        activationService.sendStudentInvitation(user, savedStudent);
+        boolean emailSent = activationService.sendStudentInvitation(user, savedStudent);
         syncPublisher.studentChanged(savedStudent);
 
         log.info("Student invited (pending activation): {} into {} / {}",
@@ -123,7 +123,9 @@ public class StudentRegistrationService {
                 LoggingUtils.sanitizeForLogging(cohort.getCohortNumber()),
                 LoggingUtils.sanitizeForLogging(program.getProgramName()));
 
-        return StudentMapper.toDTO(savedStudent);
+        StudentResponseDao response = StudentMapper.toDTO(savedStudent);
+        response.setInvitationEmailSent(emailSent);
+        return response;
     }
 
     /**

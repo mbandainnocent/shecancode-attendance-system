@@ -7,7 +7,8 @@ public enum AttendanceStatus {
         return this == ABSENT || this == ABSENT_COMMUNICATED;
     }
 
-    public boolean requiresCheckInTime() {
+    /** Statuses that may carry an arrival time (optional). Absences never have one. */
+    public boolean allowsCheckInTime() {
         return this == PRESENT || this == LATE_PRESENT;
     }
 }

@@ -31,18 +31,16 @@ public class StudentLifeCycleController {
     @Operation(summary = "Mark a student as dropped out (ADMIN only)",
             description = "Idempotency is NOT allowed: calling this on an already dropped-out student returns 409.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Student marked as DROPPED_OUT"),
+            @ApiResponse(responseCode = "200", description = "Student marked as DROPPED_OUT; the updated student is returned "
+                    + "(status DROPPED_OUT, leftOn = today)"),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
             @ApiResponse(responseCode = "404", description = "Student not found", content = @Content),
             @ApiResponse(responseCode = "409", description = "Student is already DROPPED_OUT", content = @Content)
     })
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<String> markStudentDropout(@PathVariable UUID studentId) {
-
-        lifeCycleService.markDropout(studentId);
-
-        return ResponseEntity.ok("Student marked as DROPPED_OUT");
+    public ResponseEntity<StudentResponseDao> markStudentDropout(@PathVariable UUID studentId) {
+        return ResponseEntity.ok(lifeCycleService.markDropout(studentId));
     }
 
     @PatchMapping("/{studentId}/status")

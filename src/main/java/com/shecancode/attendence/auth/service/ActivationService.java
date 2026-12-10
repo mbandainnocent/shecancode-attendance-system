@@ -7,11 +7,13 @@ import com.shecancode.attendence.auth.model.AccountStatus;
 import com.shecancode.attendence.auth.model.ActivationToken;
 import com.shecancode.attendence.auth.model.AppUser;
 import com.shecancode.attendence.auth.model.Role;
+import com.shecancode.attendence.auth.model.TokenPurpose;
 import com.shecancode.attendence.auth.repository.ActivationTokenRepository;
 import com.shecancode.attendence.auth.repository.UserRepository;
 import com.shecancode.attendence.auth.security.JwtService;
 import com.shecancode.attendence.registration.Exception.AccountAlreadyActivatedException;
 import com.shecancode.attendence.registration.Exception.ActivationTokenException;
+import com.shecancode.attendence.registration.Exception.EmailDeliveryException;
 import com.shecancode.attendence.registration.Model.Student;
 import com.shecancode.attendence.registration.Repository.StudentRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -74,35 +76,53 @@ public class ActivationService {
         this.resendCooldownSeconds = resendCooldownSeconds;
     }
 
+    /*
+     * The send* methods issue a new activation token and email it. They return whether the email
+     * went out: a failed email never undoes the invitation (the account and token are kept, and the
+     * admin can resend), so the caller can tell the admin exactly what happened. The failure is
+     * caught here, inside the transactional method, so it never marks the transaction rollback-only.
+     */
+
     @Transactional
-    public void sendStudentInvitation(AppUser user, Student student) {
+    public boolean sendStudentInvitation(AppUser user, Student student) {
         ActivationToken token = issueFreshToken(user);
-        emailService.sendStudentInvitation(
+        return deliver(user, () -> emailService.sendStudentInvitation(
                 user.getUsername(),
                 student.getProgram().getProgramName(),
                 student.getCohort().getCohortNumber(),
                 buildActivationUrl(token.getToken()),
-                token.getExpiresAt());
+                token.getExpiresAt()));
     }
 
     @Transactional
-    public void sendTrainerInvitation(AppUser user) {
+    public boolean sendTrainerInvitation(AppUser user) {
         ActivationToken token = issueFreshToken(user);
-        emailService.sendTrainerInvitation(
+        return deliver(user, () -> emailService.sendTrainerInvitation(
                 user.getUsername(),
                 user.getFullName(),
                 buildActivationUrl(token.getToken()),
-                token.getExpiresAt());
+                token.getExpiresAt()));
     }
 
     @Transactional
-    public void sendFinanceInvitation(AppUser user) {
+    public boolean sendFinanceInvitation(AppUser user) {
         ActivationToken token = issueFreshToken(user);
-        emailService.sendFinanceInvitation(
+        return deliver(user, () -> emailService.sendFinanceInvitation(
                 user.getUsername(),
                 user.getFullName(),
                 buildActivationUrl(token.getToken()),
-                token.getExpiresAt());
+                token.getExpiresAt()));
+    }
+
+    private static boolean deliver(AppUser user, Runnable send) {
+        try {
+            send.run();
+            return true;
+        } catch (EmailDeliveryException e) {
+            log.error("Invitation email to [{}] could not be sent; the account exists and the invitation can be resent",
+                    user.getUsername(), e);
+            return false;
+        }
     }
 
     @Transactional
@@ -112,6 +132,7 @@ public class ActivationService {
         }
 
         ActivationToken token = tokenRepository.findByToken(request.getToken())
+                .filter(t -> t.effectivePurpose() == TokenPurpose.ACTIVATION)
                 .orElseThrow(() -> new ActivationTokenException("Invalid or already-used activation token."));
 
         if (token.isUsed()) {
@@ -160,14 +181,19 @@ public class ActivationService {
             }
         });
 
+        boolean sent;
         if (user.getRole() == Role.STUDENT) {
             Student student = studentRepository.findByEmail(email)
                     .orElseThrow(() -> new ActivationTokenException("No student enrolment found for this email."));
-            sendStudentInvitation(user, student);
+            sent = sendStudentInvitation(user, student);
         } else if (user.getRole() == Role.FINANCE) {
-            sendFinanceInvitation(user);
+            sent = sendFinanceInvitation(user);
         } else {
-            sendTrainerInvitation(user);
+            sent = sendTrainerInvitation(user);
+        }
+        if (!sent) {
+            // Explicit resend: tell the caller (502). Rolls back, so the previous link stays valid.
+            throw new EmailDeliveryException("Activation email to " + email + " could not be sent");
         }
         log.info("Activation email resent to [{}]", email);
     }
@@ -179,15 +205,18 @@ public class ActivationService {
         ActivationToken token = ActivationToken.builder()
                 .token(generateSecureToken())
                 .user(user)
+                .purpose(TokenPurpose.ACTIVATION)
                 .createdAt(now)
                 .expiresAt(now.plus(tokenExpiryHours, ChronoUnit.HOURS))
                 .build();
         return tokenRepository.save(token);
     }
 
-    /** Marks all of a user's still-unused tokens as used, so only the newest is valid. */
+    /** Marks all of a user's still-unused activation tokens as used, so only the newest is valid. */
     private void invalidateOutstandingTokens(AppUser user, Instant when) {
-        List<ActivationToken> outstanding = tokenRepository.findByUserAndUsedAtIsNull(user);
+        List<ActivationToken> outstanding = tokenRepository.findByUserAndUsedAtIsNull(user).stream()
+                .filter(t -> t.effectivePurpose() == TokenPurpose.ACTIVATION)
+                .toList();
         for (ActivationToken t : outstanding) {
             t.setUsedAt(when);
         }
@@ -205,7 +234,7 @@ public class ActivationService {
         return base + "/activate?token=" + token;
     }
 
-    private AuthResponse buildAuthResponse(AppUser user) {
+    AuthResponse buildAuthResponse(AppUser user) {
         return AuthResponse.builder()
                 .accessToken(jwtService.generateAccessToken(user))
                 .refreshToken(refreshTokenService.issue(user).getToken())

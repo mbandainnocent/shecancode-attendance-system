@@ -7,7 +7,11 @@ import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.models.media.StringSchema;
+import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.context.annotation.Configuration;
+
+import java.time.LocalTime;
 
 @Configuration
 @OpenAPIDefinition(
@@ -34,4 +38,13 @@ import org.springframework.context.annotation.Configuration;
     in = SecuritySchemeIn.HEADER
 )
 public class OpenApiConfig {
+
+    static {
+        // Jackson writes LocalTime (checkInTime) as "HH:mm:ss"; without this the generated spec
+        // describes it as an {hour, minute, second, nano} object.
+        SpringDocUtils.getConfig().replaceWithSchema(LocalTime.class, new StringSchema()
+                .pattern("^\\d{2}:\\d{2}:\\d{2}$")
+                .example("09:00:00")
+                .description("Local time of day in the programme's timezone (Africa/Kigali), HH:mm:ss"));
+    }
 }

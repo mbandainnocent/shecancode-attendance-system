@@ -8,6 +8,7 @@ import com.shecancode.attendence.Attendence.Event.OutboxEventFactory;
 import com.shecancode.attendence.Attendence.Event.OutboxRepository;
 import com.shecancode.attendence.Attendence.Exception.AttendanceConflictException;
 import com.shecancode.attendence.Attendence.Exception.AttendanceEditLockedException;
+import com.shecancode.attendence.Attendence.Exception.RegisterChangedException;
 import com.shecancode.attendence.Attendence.Mapper.AttendanceMapper;
 import com.shecancode.attendence.Attendence.Model.Attendance;
 import com.shecancode.attendence.Attendence.Model.AttendanceAlert;
@@ -20,6 +21,7 @@ import com.shecancode.attendence.auth.model.AppUser;
 import com.shecancode.attendence.auth.model.Role;
 import com.shecancode.attendence.registration.Enum.Status;
 import com.shecancode.attendence.registration.Exception.CohortProgramMismatchException;
+import com.shecancode.attendence.registration.Exception.FieldValidationException;
 import com.shecancode.attendence.registration.Exception.ProgramNotFoundException;
 import com.shecancode.attendence.registration.Exception.ReadOnlyException;
 import com.shecancode.attendence.registration.Exception.ResourceNotFoundException;
@@ -35,6 +37,7 @@ import com.shecancode.attendence.registration.Repository.ProgramRepository;
 import com.shecancode.attendence.registration.Repository.StudentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -109,16 +112,36 @@ public class AttendanceService {
     @Transactional
     public AttendanceRegisterResponse saveRegister(UUID programId, UUID cohortId, UUID groupId, LocalDate date,
                                                    AttendanceRegisterRequest request, AppUser caller) {
+        return saveRegister(programId, cohortId, groupId, date, request, caller, null);
+    }
+
+    /**
+     * @param expectedRevision the register revision the caller last read (If-Match or expectedRevision);
+     *                         null skips the check. A different current revision is refused with 412.
+     */
+    @Transactional
+    public AttendanceRegisterResponse saveRegister(UUID programId, UUID cohortId, UUID groupId, LocalDate date,
+                                                   AttendanceRegisterRequest request, AppUser caller,
+                                                   Long expectedRevision) {
         Cohort cohort = loadCohort(programId, cohortId);
         if (cohort.isReadOnly()) {
             throw new ReadOnlyException("Cohort " + cohort.getCohortNumber() + " is closed; attendance can only be viewed.");
         }
         LocalDate today = LocalDate.now(clock);
-        validateEntries(request.getStudents());
+        validateEntries(request.getStudents(), date, today, LocalTime.now(clock));
         validateDate(cohort, date, today);
         CohortGroup group = CohortGroupService.resolveGroup(cohort, groupId);
 
         Optional<AttendanceSession> existingSession = sessionRepository.findByGroupIdAndSessionDate(group.getId(), date);
+        long currentRevision = existingSession.map(AttendanceSession::revision).orElse(0L);
+        if (expectedRevision == null && request.getExpectedRevision() != null) {
+            expectedRevision = request.getExpectedRevision();
+        }
+        if (expectedRevision != null && expectedRevision != currentRevision) {
+            throw new RegisterChangedException("The register for " + date + " was changed by someone else (revision "
+                    + currentRevision + ", you had " + expectedRevision + "). Reload it and apply your changes again.",
+                    currentRevision);
+        }
         boolean trainerBackfill = caller.getRole() == Role.TRAINER && !date.equals(today);
         if (trainerBackfill) {
             requireBackfillAllowed(existingSession.isPresent(), date, today);
@@ -178,9 +201,13 @@ public class AttendanceService {
         try {
             if (existingSession.isEmpty()) {
                 session = sessionRepository.saveAndFlush(session);
+            } else if (!created.isEmpty() || !updated.isEmpty()) {
+                // Dirty the register so its version is bumped and checked: a concurrent save of the
+                // same register now fails instead of silently overwriting this one (or vice versa).
+                session.setUpdatedAt(java.time.LocalDateTime.now());
             }
             attendanceRepository.saveAllAndFlush(records);
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | OptimisticLockingFailureException e) {
             throw new AttendanceConflictException(
                     "Attendance for this cohort and date was saved by someone else at the same time. Reload and try again.", e);
         }
@@ -218,7 +245,8 @@ public class AttendanceService {
                 .groupName(group.getName())
                 .sessionDate(date)
                 .takenByName(session.getTakenByName())
-                .records(records.stream().map(a -> AttendanceMapper.toResponseDTO(a, today)).toList())
+                .revision(session.revision())
+                .records(records.stream().map(a -> AttendanceMapper.toResponseDTO(a, today, clock.getZone())).toList())
                 .skipped(skipped)
                 .alertsRaised(alertsRaised.stream().map(AttendanceMapper::toAlertResponse).toList())
                 .build();
@@ -334,6 +362,7 @@ public class AttendanceService {
                 .groupName(group.getName())
                 .sessionDate(date)
                 .takenByName(session.map(AttendanceSession::getTakenByName).orElse(null))
+                .revision(session.map(AttendanceSession::revision).orElse(0L))
                 .entries(entries)
                 .build();
     }
@@ -418,7 +447,7 @@ public class AttendanceService {
                 .from(start)
                 .to(end)
                 .totals(totals(records))
-                .records(records.stream().map(a -> AttendanceMapper.toResponseDTO(a, today)).toList())
+                .records(records.stream().map(a -> AttendanceMapper.toResponseDTO(a, today, clock.getZone())).toList())
                 .build();
     }
 
@@ -495,7 +524,7 @@ public class AttendanceService {
                 .attendancePoints(score.pointsKept())
                 .attendancePercentage(score.percentage())
                 .color(score.color())
-                .records(history.stream().map(a -> AttendanceMapper.toResponseDTO(a, today)).toList())
+                .records(history.stream().map(a -> AttendanceMapper.toResponseDTO(a, today, clock.getZone())).toList())
                 .build();
     }
 
@@ -545,15 +574,23 @@ public class AttendanceService {
         }
     }
 
-    private static void validateEntries(List<StudentAttendanceRequestDto> entries) {
+    /**
+     * checkInTime is optional (the register screen may not collect arrival times, and a backdated
+     * correction should not invent one); when given for today it cannot be in the future.
+     */
+    private static void validateEntries(List<StudentAttendanceRequestDto> entries, LocalDate date, LocalDate today,
+                                        LocalTime now) {
         Set<UUID> seen = new HashSet<>();
-        for (StudentAttendanceRequestDto dto : entries) {
+        for (int i = 0; i < entries.size(); i++) {
+            StudentAttendanceRequestDto dto = entries.get(i);
             if (!seen.add(dto.getStudentId())) {
-                throw new IllegalArgumentException("Student " + dto.getStudentId() + " appears more than once");
+                throw new FieldValidationException("students[" + i + "].studentId",
+                        "Student " + dto.getStudentId() + " appears more than once");
             }
-            if (dto.getAttendanceStatus().requiresCheckInTime() && dto.getCheckInTime() == null) {
-                throw new IllegalArgumentException("checkInTime is required for " + dto.getAttendanceStatus()
-                        + " (student " + dto.getStudentId() + ")");
+            if (dto.getAttendanceStatus().allowsCheckInTime() && dto.getCheckInTime() != null
+                    && date.equals(today) && dto.getCheckInTime().isAfter(now)) {
+                throw new FieldValidationException("students[" + i + "].checkInTime",
+                        "Check-in time " + dto.getCheckInTime() + " is in the future");
             }
         }
     }
@@ -574,7 +611,7 @@ public class AttendanceService {
     }
 
     private static boolean isChanged(Attendance record, StudentAttendanceRequestDto dto) {
-        Object newCheckIn = dto.getAttendanceStatus().requiresCheckInTime() ? dto.getCheckInTime() : null;
+        Object newCheckIn = dto.getAttendanceStatus().allowsCheckInTime() ? dto.getCheckInTime() : null;
         return record.getAttendanceStatus() != dto.getAttendanceStatus()
                 || !Objects.equals(record.getCheckInTime(), newCheckIn)
                 || !Objects.equals(record.getRemarks(), dto.getRemarks());

@@ -40,13 +40,13 @@ public class StudentController {
                     "and cohort, then emails the student an activation link. The program and cohort must already " +
                     "exist, and the cohort must belong to the program.")
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Student invited; activation email sent"),
+            @ApiResponse(responseCode = "201", description = "Student invited. The account always exists; "
+                    + "invitationEmailSent is false when the email could not be sent (resend via /api/v1/auth/resend-activation)"),
             @ApiResponse(responseCode = "400", description = "Validation failed, or cohort does not belong to program", content = @Content),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
             @ApiResponse(responseCode = "404", description = "Cohort or program not found", content = @Content),
-            @ApiResponse(responseCode = "409", description = "A student with this email already exists", content = @Content),
-            @ApiResponse(responseCode = "502", description = "Invitation email could not be sent", content = @Content)
+            @ApiResponse(responseCode = "409", description = "A student with this email already exists", content = @Content)
     })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<StudentResponseDao> addStudent(@Valid @RequestBody AdminCreateStudentRequest request){

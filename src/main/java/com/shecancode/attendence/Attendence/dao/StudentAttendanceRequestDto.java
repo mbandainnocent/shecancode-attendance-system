@@ -29,7 +29,8 @@ public class StudentAttendanceRequestDto {
 
     @JsonFormat(pattern = "HH:mm:ss")
     @Schema(example = "09:00:00", type = "string",
-            description = "Required for PRESENT and LATE_PRESENT; ignored for absences")
+            description = "Optional arrival time (programme timezone) for PRESENT and LATE_PRESENT; ignored for absences. "
+                    + "Omit it when the arrival time is not known, e.g. when correcting an earlier day. Cannot be in the future.")
     private LocalTime checkInTime;
 
     @Size(max = 255)

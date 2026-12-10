@@ -21,6 +21,14 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.Arrays;
+import java.util.List;
+
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
@@ -151,6 +159,8 @@ private final JwtAuthenticationFilter jwtAuthFilter;
     ) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
+                // Uses the corsConfigurationSource bean; preflights are answered before authorization.
+                .cors(cors -> { })
 
                 .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
 
@@ -213,6 +223,32 @@ private final JwtAuthenticationFilter jwtAuthFilter;
                 );
 
         return http.build();
+    }
+
+    /**
+     * Browser origins allowed to call the API ({@code APP_CORS_ALLOWED_ORIGINS}, comma-separated).
+     * Credentials are allowed so the HttpOnly refresh cookie reaches /api/v1/auth/refresh and
+     * /logout. With no origins configured no mapping is registered (cross-origin calls refused).
+     */
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(
+            @Value("${app.security.cors.allowed-origins:}") String[] allowedOrigins) {
+        List<String> origins = Arrays.stream(allowedOrigins)
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        if (!origins.isEmpty()) {
+            CorsConfiguration config = new CorsConfiguration();
+            config.setAllowedOrigins(origins);
+            config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+            config.setAllowedHeaders(List.of("Authorization", "Content-Type", "If-Match"));
+            config.setExposedHeaders(List.of("ETag"));
+            config.setAllowCredentials(true);
+            config.setMaxAge(3600L);
+            source.registerCorsConfiguration("/api/**", config);
+        }
+        return source;
     }
 
     @Bean

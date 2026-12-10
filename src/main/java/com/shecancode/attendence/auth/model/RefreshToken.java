@@ -14,7 +14,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "refresh_token", indexes = {
         @Index(name = "idx_refresh_token_token", columnList = "token"),
-        @Index(name = "idx_refresh_token_user", columnList = "user_id")
+        @Index(name = "idx_refresh_token_user", columnList = "user_id"),
+        @Index(name = "idx_refresh_token_family", columnList = "family_id")
 })
 @Getter
 @Setter
@@ -43,6 +44,27 @@ public class RefreshToken {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    // Every token rotated from one login shares a family. Presenting an already-used token of a
+    // family (a stolen copy being replayed) revokes the whole family. Null on rows from before
+    // families existed: such a row is its own family.
+    @Column(name = "family_id")
+    private UUID familyId;
+
+    // When the login that started this family happened; bounds the session's absolute lifetime.
+    // Null on rows from before: createdAt is used instead.
+    @Column(name = "session_started_at")
+    private Instant sessionStartedAt;
+
+    @Transient
+    public UUID family() {
+        return familyId != null ? familyId : id;
+    }
+
+    @Transient
+    public Instant sessionStart() {
+        return sessionStartedAt != null ? sessionStartedAt : createdAt;
+    }
 
     @Transient
     public boolean isExpired() {

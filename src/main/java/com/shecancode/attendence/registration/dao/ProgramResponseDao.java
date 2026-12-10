@@ -26,9 +26,9 @@ public class ProgramResponseDao {
 
     private LifecycleStatus status;
 
-    // Only filled when fetching a single program.
+    // Non-deleted cohorts of the program.
     private Long cohortCount;
 
-    // ACTIVE students; only filled when fetching a single program.
+    // ACTIVE students of the program.
     private Long participantCount;
 }

@@ -23,7 +23,10 @@ import java.util.List;
 @Service
 public class AttendanceEventPublisher {
 
-    private static final int MAX_RETRIES = 5;
+    // An event is abandoned only after this many failed attempts (about 4 minutes at one attempt
+    // per 5s poll). An abandoned attendance event means the stipend service never sees that
+    // record, so the limit is high; re-send with POST /api/v1/admin/stipend-sync/attendance.
+    static final int MAX_RETRIES = 50;
 
     private final OutboxRepository outboxRepository;
     private final AttendanceProducer producer;
@@ -33,7 +36,7 @@ public class AttendanceEventPublisher {
     @Transactional
     public void publishPendingEvents() {
 
-        List<OutboxEvent> eventList = outboxRepository.findByStatusInAndRetryCountLessThan(
+        List<OutboxEvent> eventList = outboxRepository.findTop200ByStatusInAndRetryCountLessThanOrderByCreatedAtAsc(
                 List.of(OutboxStatus.PENDING, OutboxStatus.FAILED), MAX_RETRIES);
         if (eventList.isEmpty()) {
             return;
@@ -41,20 +44,21 @@ public class AttendanceEventPublisher {
 
         log.info("Found {} outbox event(s) to (re)publish.", eventList.size());
         for (OutboxEvent outbox : eventList) {
-
             try {
                 publish(outbox);
                 outbox.setStatus(OutboxStatus.SENT);
                 outbox.setProcessedAt(Instant.now());
-
                 outboxRepository.save(outbox);
             } catch (JsonProcessingException e) {
+                // Unreadable payload: it will never publish, so move on to the next event.
                 log.error("Failed to deserialize event payload for outbox id: {}", outbox.getId(), e);
                 failOutboxEvent(outbox);
-
             } catch (Exception e) {
-                log.error("Failed to publish event for outbox id: {}", outbox.getId(), e);
+                // Kafka is most likely unavailable: stop here rather than burn every later event's
+                // retries (and publish them out of order). The next poll starts again from this one.
+                log.error("Failed to publish event for outbox id: {}; retrying on the next poll", outbox.getId(), e);
                 failOutboxEvent(outbox);
+                return;
             }
         }
     }

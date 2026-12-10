@@ -43,7 +43,7 @@ public class TrainerService {
                 .build();
         userRepository.save(trainer);
 
-        activationService.sendTrainerInvitation(trainer);
+        boolean emailSent = activationService.sendTrainerInvitation(trainer);
         log.info("Trainer invited (pending activation): [{}]", email);
 
         return InvitedAccountResponse.builder()
@@ -52,6 +52,7 @@ public class TrainerService {
                 .fullName(trainer.getFullName())
                 .role(trainer.getRole())
                 .accountStatus(trainer.getAccountStatus())
+                .invitationEmailSent(emailSent)
                 .build();
     }
 }

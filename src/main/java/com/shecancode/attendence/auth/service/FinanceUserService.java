@@ -43,7 +43,7 @@ public class FinanceUserService {
                 .build();
         userRepository.save(financeUser);
 
-        activationService.sendFinanceInvitation(financeUser);
+        boolean emailSent = activationService.sendFinanceInvitation(financeUser);
         log.info("Finance user invited (pending activation): [{}]", email);
 
         return InvitedAccountResponse.builder()
@@ -52,6 +52,7 @@ public class FinanceUserService {
                 .fullName(financeUser.getFullName())
                 .role(financeUser.getRole())
                 .accountStatus(financeUser.getAccountStatus())
+                .invitationEmailSent(emailSent)
                 .build();
     }
 }

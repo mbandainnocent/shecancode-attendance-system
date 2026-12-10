@@ -145,12 +145,12 @@ public class StudentLifeCycleService {
     }
 
     @Transactional
-    public void markDropout(UUID studentId) {
+    public StudentResponseDao markDropout(UUID studentId) {
         Student student = findStudent(studentId);
         if (student.getStatus() == Status.DROPPED_OUT) {
             throw new StudentDroppedOutException("Student is already DROPPED_OUT");
         }
-        changeStatus(studentId, Status.DROPPED_OUT);
+        return changeStatus(studentId, Status.DROPPED_OUT);
     }
 
     /** Admin edit of the profile fields. Email, program and cohort are not changed here. */

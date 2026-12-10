@@ -56,6 +56,20 @@ public class AttendanceSession {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    // Optimistic lock, bumped whenever the register changes. Exposed to clients as the register's
+    // revision (version + 1; 0 means no register yet) and ETag, so two people editing the same
+    // register cannot silently overwrite each other.
+    // Must stay null until Hibernate persists the session: Spring Data treats an entity whose
+    // @Version is set as already existing, and would merge a new register instead of inserting it.
+    @Version
+    @Column(name = "version", nullable = false, columnDefinition = "bigint not null default 0")
+    private Long version;
+
+    /** The register's revision as clients see it: 0 before it is saved, 1 once saved, +1 per change. */
+    public long revision() {
+        return version == null ? 0 : version + 1;
+    }
+
     @PrePersist
     public void onCreate() {
         this.createdAt = LocalDateTime.now();

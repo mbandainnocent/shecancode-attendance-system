@@ -1,9 +1,12 @@
 package com.shecancode.attendence.registration.service;
 
+import com.shecancode.attendence.Attendence.Repo.AttendanceSessionRepository;
 import com.shecancode.attendence.registration.Enum.LifecycleStatus;
 import com.shecancode.attendence.registration.Enum.Status;
 import com.shecancode.attendence.registration.Exception.CohortAlreadyExistException;
 import com.shecancode.attendence.registration.Exception.CohortNotFoundException;
+import com.shecancode.attendence.registration.Exception.ErrorResponse;
+import com.shecancode.attendence.registration.Exception.FieldValidationException;
 import com.shecancode.attendence.registration.Exception.ProgramNotFoundException;
 import com.shecancode.attendence.registration.Exception.ReadOnlyException;
 import com.shecancode.attendence.registration.Exception.ResourceInUseException;
@@ -32,6 +35,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -43,14 +47,17 @@ public class CohortService {
     private final ProgramRepository programRepository;
     private final StudentRepository studentRepository;
     private final StudentSyncPublisher syncPublisher;
+    private final AttendanceSessionRepository sessionRepository;
     private final Clock clock;
 
     public CohortService(CohortRepository cohortRepository, ProgramRepository programRepository,
-                         StudentRepository studentRepository, StudentSyncPublisher syncPublisher, Clock clock) {
+                         StudentRepository studentRepository, StudentSyncPublisher syncPublisher,
+                         AttendanceSessionRepository sessionRepository, Clock clock) {
         this.cohortRepository = cohortRepository;
         this.programRepository = programRepository;
         this.studentRepository = studentRepository;
         this.syncPublisher = syncPublisher;
+        this.sessionRepository = sessionRepository;
         this.clock = clock;
     }
 
@@ -58,10 +65,10 @@ public class CohortService {
         log.info("Starting cohort creation for: {}", LoggingUtils.sanitizeForLogging(cohortRequestDao.getCohortNumber()));
 
         if (cohortRequestDao.getCohortNumber() == null || cohortRequestDao.getCohortNumber().isBlank()){
-            throw new IllegalArgumentException("Cohort number must not be null ");
+            throw new FieldValidationException("cohortNumber", "Cohort number is required");
         }
         if (cohortRequestDao.getProgramId() == null) {
-            throw new IllegalArgumentException("programId is required");
+            throw new FieldValidationException("programId", "programId is required");
         }
 
         Program program = programRepository.findByIdAndDeletedAtIsNull(cohortRequestDao.getProgramId())
@@ -77,11 +84,11 @@ public class CohortService {
         }
 
         if (cohortRequestDao.getStipendEligible() == null) {
-            throw new IllegalArgumentException("stipendEligible is required: decide whether this cohort is eligible for a stipend");
+            throw new FieldValidationException("stipendEligible", "Decide whether this cohort is eligible for a stipend");
         }
 
         validateStipend(cohortRequestDao.getStipendEligible(), cohortRequestDao.getStipendAmount());
-        validateDates(cohortRequestDao);
+        validateDates(cohortRequestDao.getStartDate(), cohortRequestDao.getEndDate(), program);
         Cohort cohort = Cohort.builder()
                 .id(UUID.randomUUID())
                 .cohortNumber(cohortRequestDao.getCohortNumber())
@@ -111,29 +118,54 @@ public class CohortService {
         if (status != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
         }
+        Map<UUID, Long> participants = ProgramService.counts(studentRepository.countByCohortWithStatus(Status.ACTIVE));
         return cohortRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "startDate")).stream()
-                .map(CohortMapper::toCohortResponseDao)
+                .map(cohort -> {
+                    CohortResponseDao response = CohortMapper.toCohortResponseDao(cohort);
+                    response.setParticipantCount(participants.getOrDefault(cohort.getId(), 0L));
+                    return response;
+                })
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public CohortResponseDao getCohortById(UUID cohortId) {
-        return CohortMapper.toCohortResponseDao(findCohort(cohortId));
+        CohortResponseDao response = CohortMapper.toCohortResponseDao(findCohort(cohortId));
+        response.setParticipantCount(studentRepository.countByCohort_IdAndStatusAndDeletedAtIsNull(cohortId, Status.ACTIVE));
+        return response;
     }
 
-    /** Updates number, dates and stipend eligibility (kept when omitted). The program cannot be changed. */
+    /**
+     * Updates number, dates and stipend settings (each kept when omitted). The cohort can be moved
+     * to another program (to correct a mistake) only while it has no attendance: its students move
+     * with it. Dates must lie within the (target) program's dates.
+     */
     public CohortResponseDao updateCohort(UUID cohortId, CohortRequestDao request) {
         Cohort cohort = findCohort(cohortId);
         requireWritable(cohort);
-        if (request.getProgramId() != null && !request.getProgramId().equals(cohort.getProgram().getId())) {
-            throw new IllegalArgumentException("A cohort cannot be moved to another program");
+        Program program = cohort.getProgram();
+        boolean moving = request.getProgramId() != null && !request.getProgramId().equals(program.getId());
+        if (moving) {
+            program = programRepository.findByIdAndDeletedAtIsNull(request.getProgramId())
+                    .orElseThrow(() -> new FieldValidationException("programId",
+                            "Program " + request.getProgramId() + " not found"));
+            if (program.isClosed()) {
+                throw new ReadOnlyException("Program '" + program.getProgramName() + "' is closed; reopen it to move cohorts into it.");
+            }
+            if (sessionRepository.existsByCohort_Id(cohortId)) {
+                throw new ResourceInUseException("Cohort " + cohort.getCohortNumber() + " already has attendance, "
+                        + "so it cannot be moved to another program. Create the cohort in the right program instead.");
+            }
         }
-        if (cohortRepository.existsByProgram_IdAndCohortNumberAndIdNot(
-                cohort.getProgram().getId(), request.getCohortNumber(), cohortId)) {
-            throw new CohortAlreadyExistException("Cohort " + LoggingUtils.sanitizeForLogging(request.getCohortNumber())
-                    + " already exists in program " + LoggingUtils.sanitizeForLogging(cohort.getProgram().getProgramName()));
+        String cohortNumber = request.getCohortNumber() != null ? request.getCohortNumber() : cohort.getCohortNumber();
+        if (moving ? cohortRepository.existsByProgram_IdAndCohortNumber(program.getId(), cohortNumber)
+                : cohortRepository.existsByProgram_IdAndCohortNumberAndIdNot(program.getId(), cohortNumber, cohortId)) {
+            throw new CohortAlreadyExistException("Cohort " + LoggingUtils.sanitizeForLogging(cohortNumber)
+                    + " already exists in program " + LoggingUtils.sanitizeForLogging(program.getProgramName()));
         }
-        validateDates(request);
+        LocalDate startDate = request.getStartDate() != null ? request.getStartDate() : cohort.getStartDate();
+        LocalDate endDate = request.getEndDate() != null ? request.getEndDate() : cohort.getEndDate();
+        validateDates(startDate, endDate, program);
 
         boolean eligible = request.getStipendEligible() != null
                 ? request.getStipendEligible() : cohort.isStipendEligible();
@@ -147,17 +179,25 @@ public class CohortService {
         if (request.getStipendCurrency() != null) {
             cohort.setStipendCurrency(request.getStipendCurrency());
         }
-        cohort.setCohortNumber(request.getCohortNumber());
-        cohort.setStartDate(request.getStartDate());
-        cohort.setEndDate(request.getEndDate());
+        cohort.setCohortNumber(cohortNumber);
+        cohort.setStartDate(startDate);
+        cohort.setEndDate(endDate);
         if (request.getStipendEligible() != null) {
             cohort.setStipendEligible(request.getStipendEligible());
         }
+        var students = studentRepository.findByCohort_IdAndDeletedAtIsNullOrderByStudentFirstNameAscStudentLastNameAsc(cohortId);
+        if (moving) {
+            cohort.setProgram(program);
+            for (var student : students) {
+                student.setProgram(program);
+            }
+            studentRepository.saveAll(students);
+            log.info("Cohort [{}] moved to program [{}] with {} student(s)", cohortId, program.getId(), students.size());
+        }
         log.info("Cohort [{}] updated", cohortId);
         Cohort saved = cohortRepository.save(cohort);
-        // Dates and stipend settings are copied into the stipend service per student.
-        syncPublisher.studentsChanged(
-                studentRepository.findByCohort_IdAndDeletedAtIsNullOrderByStudentFirstNameAscStudentLastNameAsc(cohortId));
+        // Program, dates and stipend settings are copied into the stipend service per student.
+        syncPublisher.studentsChanged(students);
         return CohortMapper.toCohortResponseDao(saved);
     }
 
@@ -230,20 +270,36 @@ public class CohortService {
 
     private static void validateStipend(boolean eligible, BigDecimal amount) {
         if (!eligible && amount != null) {
-            throw new IllegalArgumentException("stipendAmount must be omitted when the cohort is not stipend eligible");
+            throw new FieldValidationException("stipendAmount", "Must be omitted when the cohort is not stipend eligible");
         }
         if (eligible && (amount == null || amount.signum() <= 0)) {
-            throw new IllegalArgumentException("A positive stipendAmount is required for stipend eligible cohorts");
+            throw new FieldValidationException("stipendAmount", "A positive amount is required for stipend eligible cohorts");
         }
         if (amount != null && (amount.scale() > 2 || amount.precision() - amount.scale() > 17)) {
-            throw new IllegalArgumentException("stipendAmount must have at most 17 integer digits and 2 decimal places");
+            throw new FieldValidationException("stipendAmount", "At most 17 integer digits and 2 decimal places");
         }
     }
 
-    private static void validateDates(CohortRequestDao request) {
-        if (request.getStartDate() != null && request.getEndDate() != null
-                && request.getEndDate().isBefore(request.getStartDate())) {
-            throw new IllegalArgumentException("End date cannot be before start date");
+    /** Start and end are required, in order, and within the program's dates (when the program has them). */
+    static void validateDates(LocalDate start, LocalDate end, Program program) {
+        List<ErrorResponse.FieldError> errors = new java.util.ArrayList<>();
+        if (start == null) errors.add(new ErrorResponse.FieldError("startDate", "Start date is required"));
+        if (end == null) errors.add(new ErrorResponse.FieldError("endDate", "End date is required"));
+        if (start != null && end != null && end.isBefore(start)) {
+            errors.add(new ErrorResponse.FieldError("endDate", "End date cannot be before start date (" + start + ")"));
+        }
+        LocalDate programStart = program == null ? null : program.getProgramStartDate();
+        LocalDate programEnd = program == null ? null : program.getProgramEndDate();
+        if (start != null && programStart != null && start.isBefore(programStart)) {
+            errors.add(new ErrorResponse.FieldError("startDate", "Start date cannot be before the program starts ("
+                    + programStart + ")"));
+        }
+        if (end != null && programEnd != null && end.isAfter(programEnd)) {
+            errors.add(new ErrorResponse.FieldError("endDate", "End date cannot be after the program ends ("
+                    + programEnd + ")"));
+        }
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
         }
     }
 }

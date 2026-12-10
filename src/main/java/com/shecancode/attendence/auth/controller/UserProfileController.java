@@ -1,5 +1,8 @@
 package com.shecancode.attendence.auth.controller;
 
+import com.shecancode.attendence.registration.dao.PageResponse;
+import com.shecancode.attendence.auth.model.Role;
+import org.springframework.web.bind.annotation.RequestParam;
 import com.shecancode.attendence.auth.dto.UpdateBioRequest;
 import com.shecancode.attendence.auth.dto.UserProfileResponse;
 import com.shecancode.attendence.auth.service.UserProfileService;
@@ -26,6 +29,27 @@ import java.util.UUID;
 public class UserProfileController {
 
     private final UserProfileService profileService;
+
+    @GetMapping
+    @Operation(summary = "List user accounts (ADMIN only)",
+            description = "Every account (admins, trainers, finance, students), newest first, paged. Filter by role, "
+                    + "and search email or full name (case-insensitive). `enabled` is false until the invitation is "
+                    + "accepted; `createdAt` is null for accounts created before it was recorded.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Page of users returned"),
+            @ApiResponse(responseCode = "400", description = "Invalid page, size or role", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content)
+    })
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PageResponse<UserProfileResponse>> listUsers(
+            @RequestParam(required = false)
+            Role role,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(profileService.listUsers(role, search, page, size));
+    }
 
     @GetMapping("/me")
     @Operation(summary = "Get my bio and profile picture",

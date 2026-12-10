@@ -61,7 +61,8 @@ class LifecycleRulesTest {
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-03-10T08:00:00Z"), ZoneOffset.UTC);
         programService = new ProgramService(programRepository, cohortRepository, studentRepository);
-        cohortService = new CohortService(cohortRepository, programRepository, studentRepository, syncPublisher, clock);
+        cohortService = new CohortService(cohortRepository, programRepository, studentRepository, syncPublisher,
+                mock(com.shecancode.attendence.Attendence.Repo.AttendanceSessionRepository.class), clock);
         studentService = new StudentLifeCycleService(studentRepository, userRepository, profileRepository,
                 profileService, scoreService, syncPublisher, clock);
 

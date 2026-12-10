@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 @Data
@@ -29,6 +29,7 @@ public class AttendanceResponse {
 
     private String attendanceStatus;
 
+    // Wall-clock arrival time in the programme's timezone, "HH:mm:ss"; null for absences or when not recorded.
     private LocalTime checkInTime;
 
     private String remarks;
@@ -40,7 +41,8 @@ public class AttendanceResponse {
     private UUID recordedById;
     private String recordedByName;
 
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    // With an explicit offset in the programme's timezone, e.g. 2026-12-08T23:41:00+02:00.
+    private OffsetDateTime createdAt;
+    private OffsetDateTime updatedAt;
 
 }

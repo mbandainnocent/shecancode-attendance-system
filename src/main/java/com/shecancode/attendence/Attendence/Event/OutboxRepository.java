@@ -9,4 +9,8 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
     List<OutboxEvent> findByStatus(OutboxStatus status);
 
     List<OutboxEvent> findByStatusInAndRetryCountLessThan(List<OutboxStatus> statuses, int retryCount);
+
+    /** Oldest first, so events reach Kafka in the order they were written. */
+    List<OutboxEvent> findTop200ByStatusInAndRetryCountLessThanOrderByCreatedAtAsc(List<OutboxStatus> statuses,
+                                                                                  int retryCount);
 }

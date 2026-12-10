@@ -1,5 +1,12 @@
 package com.shecancode.attendence.auth.service;
 
+import com.shecancode.attendence.registration.dao.PageResponse;
+import com.shecancode.attendence.auth.model.Role;
+import com.shecancode.attendence.registration.Exception.FieldValidationException;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import java.util.Locale;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import com.shecancode.attendence.auth.dto.UserProfileResponse;
@@ -120,7 +127,7 @@ public class UserProfileService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found."));
     }
 
-    private UserProfileResponse toResponse(AppUser user) {
+    static UserProfileResponse toResponse(AppUser user) {
         return UserProfileResponse.builder()
                 .userId(user.getId())
                 .email(user.getUsername())
@@ -129,6 +136,38 @@ public class UserProfileService {
                 .accountStatus(user.getAccountStatus())
                 .bio(user.getBio())
                 .profilePictureUrl(user.getProfilePictureUrl())
+                .createdAt(user.getCreatedAt())
+                .enabled(user.isEnabled())
                 .build();
+    }
+
+    /**
+     * Every account, newest first, optionally filtered by role and by a case-insensitive search on
+     * email or full name. For the admin users screen.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<UserProfileResponse> listUsers(
+            Role role, String search, int page, int size) {
+        if (page < 0) throw new FieldValidationException("page", "Must be 0 or more");
+        if (size < 1 || size > 100) {
+            throw new FieldValidationException("size", "Must be between 1 and 100");
+        }
+        Specification<AppUser> spec = (root, query, cb) -> cb.conjunction();
+        if (role != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("role"), role));
+        }
+        if (search != null && !search.isBlank()) {
+            String like = "%" + search.trim().toLowerCase(Locale.ROOT)
+                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            spec = spec.and((root, query, cb) -> cb.or(
+                    cb.like(cb.lower(root.get("username")), like, '\\'),
+                    cb.like(cb.lower(cb.coalesce(root.get("fullName"), "")), like, '\\')));
+        }
+        var pageable = PageRequest.of(page, size,
+                Sort.by(
+                        Sort.Order.desc("createdAt").nullsLast(),
+                        Sort.Order.asc("username")));
+        return PageResponse.of(
+                userRepository.findAll(spec, pageable), UserProfileService::toResponse);
     }
 }
