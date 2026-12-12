@@ -19,4 +19,6 @@ public class AuthResponse {
     private String tokenType;
     // Access token lifetime in seconds, for the client to schedule its own refresh.
     private long expiresIn;
+    // The signed-in user's profile (name, role, profile picture...), same shape as GET /api/v1/users/me.
+    private com.shecancode.attendence.auth.dto.UserProfileResponse user;
 }

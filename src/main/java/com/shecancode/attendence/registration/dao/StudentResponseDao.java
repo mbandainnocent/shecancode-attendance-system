@@ -55,7 +55,7 @@ public class StudentResponseDao {
     private LocalDate leftOn;
 
     // Profile photo (uploaded with PUT /api/v1/users/me/profile-picture); null when none.
-    private String photoUrl;
+    private String profilePictureUrl;
 
     // When the login account was created (null for accounts created before this was recorded).
     private java.time.Instant accountCreatedAt;

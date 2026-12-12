@@ -64,6 +64,7 @@ public class AttendanceMapper {
                 .sessionId(attendance.getSession().getId())
                 .studentId(attendance.getStudent().getId())
                 .studentName(studentName(attendance.getStudent()))
+                .studentProfilePictureUrl(profilePictureUrl(attendance.getStudent()))
                 .cohortId(cohort.getId())
                 .cohortNumber(cohort.getCohortNumber())
                 .programId(attendance.getProgram().getId())
@@ -90,6 +91,7 @@ public class AttendanceMapper {
                 .absenceCount(alert.getAbsenceCount())
                 .studentId(alert.getStudent().getId())
                 .studentName(studentName(alert.getStudent()))
+                .studentProfilePictureUrl(profilePictureUrl(alert.getStudent()))
                 .cohortId(alert.getCohort().getId())
                 .cohortNumber(alert.getCohort().getCohortNumber())
                 .programId(alert.getProgram().getId())
@@ -101,6 +103,11 @@ public class AttendanceMapper {
                 .studentNotifiedAt(alert.getStudentNotifiedAt())
                 .trainerNotifiedAt(alert.getTrainerNotifiedAt())
                 .build();
+    }
+
+    /** The student's profile picture, kept on their login account; null when none. */
+    public static String profilePictureUrl(Student student) {
+        return student.getUser() == null ? null : student.getUser().getProfilePictureUrl();
     }
 
     /** Invited students have no name until they complete their profile; fall back to email. */

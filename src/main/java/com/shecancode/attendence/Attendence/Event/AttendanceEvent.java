@@ -31,6 +31,8 @@ public class AttendanceEvent {
 
     private UUID programId;
 
+
+
     // The group the register was taken for, the student's track, the session
     // and the name of whoever took the register (the trainer shown for unmarked days).
     private UUID groupId;

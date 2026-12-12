@@ -20,6 +20,8 @@ public class AttendanceResponse {
 
     private UUID studentId;
     private String studentName;
+    // The student's profile picture (null when none uploaded).
+    private String studentProfilePictureUrl;
 
     private UUID cohortId;
     private String cohortNumber;

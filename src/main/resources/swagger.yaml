@@ -1624,6 +1624,9 @@ components:
           format: int64
           description: Access token lifetime in seconds
           example: 900
+        user:
+          $ref: '#/components/schemas/UserProfileResponse'
+          description: The signed-in user's profile (same as GET /api/v1/users/me), including profilePictureUrl
 
     # ─── Administration ───────────────────────────────────────────────────────
     CohortRequestDao:
@@ -1806,6 +1809,7 @@ components:
     StudentResponseDao:
       type: object
       properties:
+        profilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
         studentId: { type: string, format: uuid }
         studentFirstName: { type: string }
         studentLastName: { type: string }
@@ -1915,6 +1919,7 @@ components:
         sessionId: { type: string, format: uuid }
         studentId: { type: string, format: uuid }
         studentName: { type: string }
+        studentProfilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
         cohortId: { type: string, format: uuid }
         cohortNumber: { type: string }
         programId: { type: string, format: uuid }
@@ -1955,6 +1960,7 @@ components:
           description: Absences at the moment the alert fired
         studentId: { type: string, format: uuid }
         studentName: { type: string }
+        studentProfilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
         cohortId: { type: string, format: uuid }
         cohortNumber: { type: string }
         programId: { type: string, format: uuid }
@@ -1986,6 +1992,7 @@ components:
         takenByName:
           type: string
           description: Who first took the register for this date
+        takenByProfilePictureUrl: { type: string, nullable: true }
         records:
           type: array
           items:
@@ -2015,6 +2022,7 @@ components:
           description: The register's revision (0 = not taken yet); also the ETag header. Send it back as If-Match.
         sessionDate: { type: string, format: date }
         takenByName: { type: string, nullable: true }
+        takenByProfilePictureUrl: { type: string, nullable: true }
         entries:
           type: array
           items:
@@ -2022,6 +2030,7 @@ components:
             properties:
               studentId: { type: string, format: uuid }
               studentName: { type: string }
+              studentProfilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
               attendanceId: { type: string, format: uuid, nullable: true }
               attendanceStatus:
                 allOf:
@@ -2044,6 +2053,7 @@ components:
             properties:
               studentId: { type: string, format: uuid }
               studentName: { type: string }
+              studentProfilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
               attendance:
                 $ref: '#/components/schemas/AttendanceSummary'
               activeAlerts:
@@ -2101,6 +2111,7 @@ components:
       properties:
         studentId: { type: string, format: uuid }
         studentName: { type: string }
+        studentProfilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
         programId: { type: string, format: uuid }
         cohortId: { type: string, format: uuid }
         sessionsRecorded: { type: integer }
