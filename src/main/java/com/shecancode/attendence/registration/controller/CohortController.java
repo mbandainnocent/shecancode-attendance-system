@@ -8,6 +8,8 @@ import com.shecancode.attendence.registration.dao.StudentResponseDao;
 import com.shecancode.attendence.registration.dao.CohortRequestDao;
 import com.shecancode.attendence.registration.dao.CohortResponseDao;
 import com.shecancode.attendence.registration.service.CohortService;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
+import com.shecancode.attendence.auth.model.AppUser;
 import com.shecancode.attendence.registration.util.LoggingUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -19,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -30,9 +33,11 @@ import java.util.UUID;
 @Tag(name = "Administration")
 public class CohortController {
     private final  CohortService cohortService;
+    private final TrainerCohortAssignmentService trainerAssignments;
 
-    public CohortController(CohortService cohortService) {
+    public CohortController(CohortService cohortService, TrainerCohortAssignmentService trainerAssignments) {
         this.cohortService = cohortService;
+        this.trainerAssignments = trainerAssignments;
     }
     @GetMapping
     @Operation(summary = "List cohorts (ADMIN, TRAINER or FINANCE)", description = "Optionally filter by programId and status.")
@@ -44,9 +49,15 @@ public class CohortController {
     @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<CohortResponseDao>> getAllCohorts(
             @RequestParam(required = false) UUID programId,
-            @RequestParam(required = false) LifecycleStatus status) {
+            @RequestParam(required = false) LifecycleStatus status,
+            @AuthenticationPrincipal AppUser caller) {
         log.info("Retrieving all cohorts");
-        return ResponseEntity.ok(cohortService.getAllCohorts(programId, status));
+        List<CohortResponseDao> cohorts = cohortService.getAllCohorts(programId, status);
+        if (caller != null && caller.getRole() == com.shecancode.attendence.auth.model.Role.TRAINER) {
+            var assigned = java.util.Set.copyOf(trainerAssignments.cohortIdsForTrainer(caller.getId()));
+            cohorts = cohorts.stream().filter(c -> assigned.contains(c.getCohortId())).toList();
+        }
+        return ResponseEntity.ok(cohorts);
     }
 
     @GetMapping("/{cohortId}")

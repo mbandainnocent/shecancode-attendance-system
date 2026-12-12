@@ -8,6 +8,8 @@ import com.shecancode.attendence.registration.dao.ProgramRequestDao;
 import com.shecancode.attendence.registration.dao.ProgramResponseDao;
 import com.shecancode.attendence.registration.dao.StudentResponseDao;
 import com.shecancode.attendence.registration.service.ProgramService;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
+import com.shecancode.attendence.auth.model.AppUser;
 import com.shecancode.attendence.registration.util.LoggingUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -19,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,9 +35,11 @@ import java.util.UUID;
 public class ProgramController {
 
     private final ProgramService programService;
+    private final TrainerCohortAssignmentService trainerAssignments;
 
-    public ProgramController(ProgramService programService) {
+    public ProgramController(ProgramService programService, TrainerCohortAssignmentService trainerAssignments) {
         this.programService = programService;
+        this.trainerAssignments = trainerAssignments;
     }
 
     @GetMapping
@@ -148,7 +154,16 @@ public class ProgramController {
     public ResponseEntity<List<StudentResponseDao>> getParticipants(
             @PathVariable UUID programId,
             @RequestParam(required = false) UUID cohortId,
-            @RequestParam(defaultValue = "ACTIVE") Status status) {
+            @RequestParam(defaultValue = "ACTIVE") Status status,
+            @AuthenticationPrincipal AppUser caller) {
+        requireAssignedCohort(caller, cohortId);
         return ResponseEntity.ok(programService.getParticipants(programId, cohortId, status));
+    }
+
+    private void requireAssignedCohort(AppUser caller, UUID cohortId) {
+        if (caller != null && caller.getRole() == com.shecancode.attendence.auth.model.Role.TRAINER
+                && (cohortId == null || !trainerAssignments.hasAccess(caller.getId(), cohortId))) {
+            throw new AccessDeniedException("Trainer must request participants for an assigned cohort");
+        }
     }
 }

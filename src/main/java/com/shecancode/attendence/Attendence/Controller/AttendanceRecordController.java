@@ -6,6 +6,7 @@ import com.shecancode.attendence.Attendence.dao.AttendanceAlertResponse;
 import com.shecancode.attendence.Attendence.dao.AttendanceEntryRequest;
 import com.shecancode.attendence.Attendence.dao.StudentAttendanceSaveResponse;
 import com.shecancode.attendence.auth.model.AppUser;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,9 +28,12 @@ import java.util.UUID;
 @Tag(name = "Attendance")
 public class AttendanceRecordController {
     private final AttendanceService attendanceService;
+    private final TrainerCohortAssignmentService trainerAssignments;
 
-    public AttendanceRecordController(AttendanceService attendanceService) {
+    public AttendanceRecordController(AttendanceService attendanceService,
+                                      TrainerCohortAssignmentService trainerAssignments) {
         this.attendanceService = attendanceService;
+        this.trainerAssignments = trainerAssignments;
     }
 
     @PatchMapping("/{attendanceId}")
@@ -49,6 +54,8 @@ public class AttendanceRecordController {
             @Valid @RequestBody AttendanceEntryRequest request,
             @AuthenticationPrincipal AppUser caller) {
 
+        requireAssignedCohort(caller, attendanceService.cohortIdForAttendance(attendanceId));
+
         return ResponseEntity.ok(attendanceService.updateAttendance(attendanceId, request, caller));
     }
 
@@ -59,8 +66,18 @@ public class AttendanceRecordController {
     @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<AttendanceAlertResponse>> getAlerts(
             @RequestParam(required = false) UUID cohortId,
-            @RequestParam(defaultValue = "ACTIVE") AlertStatus status) {
+            @RequestParam(defaultValue = "ACTIVE") AlertStatus status,
+            @AuthenticationPrincipal AppUser caller) {
+
+        requireAssignedCohort(caller, cohortId);
 
         return ResponseEntity.ok(attendanceService.getAlerts(cohortId, status));
+    }
+
+    private void requireAssignedCohort(AppUser caller, UUID cohortId) {
+        if (caller != null && caller.getRole() == com.shecancode.attendence.auth.model.Role.TRAINER
+                && (cohortId == null || !trainerAssignments.hasAccess(caller.getId(), cohortId))) {
+            throw new AccessDeniedException("Trainer must request data for an assigned cohort");
+        }
     }
 }

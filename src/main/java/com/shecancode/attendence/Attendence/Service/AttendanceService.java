@@ -291,6 +291,14 @@ public class AttendanceService {
                 attendance.getAttendanceRecordedDate(), entry, caller);
     }
 
+    /** Resolve the owning cohort before authorizing an id-addressed trainer operation. */
+    @Transactional(readOnly = true)
+    public UUID cohortIdForAttendance(UUID attendanceId) {
+        return attendanceRepository.findById(attendanceId)
+                .map(a -> a.getCohort() == null ? null : a.getCohort().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance not found: " + attendanceId));
+    }
+
     private StudentAttendanceSaveResponse saveOne(UUID programId, UUID cohortId, UUID groupId, LocalDate date,
                                                   StudentAttendanceRequestDto entry, AppUser caller) {
         AttendanceRegisterResponse result = saveRegister(
