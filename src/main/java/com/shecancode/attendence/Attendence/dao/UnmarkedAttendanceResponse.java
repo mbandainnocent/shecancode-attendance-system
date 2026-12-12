@@ -22,6 +22,7 @@ public record UnmarkedAttendanceResponse(
     public record UnmarkedDay(
             UUID studentId,
             String studentName,
+            String studentProfilePictureUrl,
             UUID groupId,
             String groupName,
             UUID trackId,

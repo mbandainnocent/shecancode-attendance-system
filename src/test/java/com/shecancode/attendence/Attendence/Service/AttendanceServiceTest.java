@@ -65,6 +65,7 @@ class AttendanceServiceTest {
     @Mock private AttendanceScoreService scoreService;
     @Mock private AttendanceAlertService alertService;
     @Mock private OutboxRepository outboxRepository;
+    @Mock private com.shecancode.attendence.auth.repository.UserRepository userRepository;
     @Mock private OutboxEventFactory outboxEventFactory;
 
     private AttendanceService service;
@@ -80,7 +81,7 @@ class AttendanceServiceTest {
         Clock clock = Clock.fixed(TODAY.atTime(10, 0).atZone(KIGALI).toInstant(), KIGALI);
         service = new AttendanceService(attendanceRepository, sessionRepository, alertRepository, programRepository,
                 studentRepository, cohortRepository, participantService, scoreService, alertService, outboxRepository,
-                outboxEventFactory, clock);
+                outboxEventFactory, userRepository, clock);
 
         program = Program.builder().id(UUID.randomUUID()).programName("Backend").build();
         cohort = Cohort.builder().id(UUID.randomUUID()).cohortNumber("C1").program(program)

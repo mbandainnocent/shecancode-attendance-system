@@ -8,6 +8,8 @@ import com.shecancode.attendence.registration.dao.ProgramRequestDao;
 import com.shecancode.attendence.registration.dao.ProgramResponseDao;
 import com.shecancode.attendence.registration.dao.StudentResponseDao;
 import com.shecancode.attendence.registration.service.ProgramService;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
+import com.shecancode.attendence.auth.model.AppUser;
 import com.shecancode.attendence.registration.util.LoggingUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -19,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,19 +35,21 @@ import java.util.UUID;
 public class ProgramController {
 
     private final ProgramService programService;
+    private final TrainerCohortAssignmentService trainerAssignments;
 
-    public ProgramController(ProgramService programService) {
+    public ProgramController(ProgramService programService, TrainerCohortAssignmentService trainerAssignments) {
         this.programService = programService;
+        this.trainerAssignments = trainerAssignments;
     }
 
     @GetMapping
-    @Operation(summary = "List all programs (ADMIN only)")
+    @Operation(summary = "List all programs (ADMIN, TRAINER or FINANCE)")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "List returned"),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<List<ProgramResponseDao>> getAllPrograms(
             @RequestParam(required = false) LifecycleStatus status) {
         log.info("Retrieving all programs");
@@ -51,7 +57,7 @@ public class ProgramController {
     }
 
     @GetMapping("/{programId}")
-    @Operation(summary = "Get a program by id (ADMIN only)",
+    @Operation(summary = "Get a program by id (ADMIN, TRAINER or FINANCE)",
             description = "Includes status, number of cohorts and number of participants (ACTIVE students).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Program returned"),
@@ -59,7 +65,7 @@ public class ProgramController {
             @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
             @ApiResponse(responseCode = "404", description = "Program not found", content = @Content)
     })
-    @PreAuthorize("hasAnyRole('ADMIN','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
     public ResponseEntity<ProgramResponseDao> getProgramById(@PathVariable UUID programId) {
         log.info("Retrieving program [{}]", programId);
         return ResponseEntity.ok(programService.getProgramById(programId));
@@ -148,7 +154,16 @@ public class ProgramController {
     public ResponseEntity<List<StudentResponseDao>> getParticipants(
             @PathVariable UUID programId,
             @RequestParam(required = false) UUID cohortId,
-            @RequestParam(defaultValue = "ACTIVE") Status status) {
+            @RequestParam(defaultValue = "ACTIVE") Status status,
+            @AuthenticationPrincipal AppUser caller) {
+        requireAssignedCohort(caller, cohortId);
         return ResponseEntity.ok(programService.getParticipants(programId, cohortId, status));
+    }
+
+    private void requireAssignedCohort(AppUser caller, UUID cohortId) {
+        if (caller != null && caller.getRole() == com.shecancode.attendence.auth.model.Role.TRAINER
+                && (cohortId == null || !trainerAssignments.hasAccess(caller.getId(), cohortId))) {
+            throw new AccessDeniedException("Trainer must request participants for an assigned cohort");
+        }
     }
 }

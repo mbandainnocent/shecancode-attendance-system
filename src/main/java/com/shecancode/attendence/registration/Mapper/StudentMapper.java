@@ -43,7 +43,7 @@ public class StudentMapper {
                 .trackName(student.getTrack() != null ? student.getTrack().getName() : null)
                 .enrolledOn(student.getEnrolledOn())
                 .leftOn(student.getLeftOn())
-                .photoUrl(student.getUser() != null ? student.getUser().getProfilePictureUrl() : null)
+                .profilePictureUrl(student.getUser() != null ? student.getUser().getProfilePictureUrl() : null)
                 .accountCreatedAt(student.getUser() != null ? student.getUser().getCreatedAt() : null)
                 .build();
     }

@@ -23,6 +23,7 @@ public class CohortAttendanceSummaryResponse {
     public record StudentSummary(
             UUID studentId,
             String studentName,
+            String studentProfilePictureUrl,
             UUID groupId,
             String groupName,
             UUID trackId,

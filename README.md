@@ -1,6 +1,12 @@
 # shecancode-attendance-system
 SheCanCODE Attendance System is a web-based application designed to manage and automate the process of attendance tracking and transport stipend calculations for SheCanCODE training cohorts. The system provides a secure and auditable way to register students, capture daily attendance, compute weekly transport allowances.
 
+## Trainer cohort access
+
+An admin invites trainers with `POST /api/v1/trainers`, creates a cohort, then assigns an existing trainer using `POST /api/v1/cohort/{cohortId}/trainers` with `{"trainerId":"<user UUID>"}`. Get the trainer UUID from the admin user list (`GET /api/v1/users?role=TRAINER`). `GET /api/v1/cohort/{cohortId}/trainers` lists assignments; `DELETE /api/v1/cohort/{cohortId}/trainers/{trainerId}` revokes access. All assignment endpoints are ADMIN-only.
+
+Trainers see only assigned cohorts. Cohort-specific requests are checked against the assignment, and trainer searches and program attendance reports must specify an assigned cohort. Existing trainers have no cohort access until an admin assigns them. Hibernate creates the assignment table on startup; production databases can also apply `src/main/resources/db/manual-migrations/003_trainer_cohort_assignments.sql`.
+
 
 ## Shared Kafka for attendance and stipend
 

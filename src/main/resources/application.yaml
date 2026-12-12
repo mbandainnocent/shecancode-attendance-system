@@ -16,6 +16,9 @@ spring:
       hibernate:
         format_sql: true
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        # Load lazy links (e.g. each student's account, for profile pictures) in batches
+        # instead of one query per row.
+        default_batch_fetch_size: 100
 
   sql:
     init:

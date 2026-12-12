@@ -297,6 +297,15 @@ CREATE TABLE app_user (
                           created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
 
+-- A trainer only sees and manages cohorts explicitly assigned by an admin.
+CREATE TABLE trainer_cohort_assignments (
+    id UUID PRIMARY KEY,
+    trainer_id UUID NOT NULL REFERENCES app_user (user_id),
+    cohort_id UUID NOT NULL REFERENCES cohort (cohort_id),
+    assigned_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    CONSTRAINT uk_trainer_cohort_assignment UNIQUE (trainer_id, cohort_id)
+);
+
 -- Deferred FK: student.user_id -> app_user (app_user is created after student above)
 ALTER TABLE student
     ADD CONSTRAINT fk_student_user

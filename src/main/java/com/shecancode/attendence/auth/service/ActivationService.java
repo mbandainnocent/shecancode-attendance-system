@@ -240,6 +240,7 @@ public class ActivationService {
                 .refreshToken(refreshTokenService.issue(user).getToken())
                 .tokenType("Bearer")
                 .expiresIn(jwtService.getAccessTokenExpirationSeconds())
+                .user(UserProfileService.toResponse(user))
                 .build();
     }
 }

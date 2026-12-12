@@ -28,6 +28,8 @@ public class CohortRegisterResponse {
     private String groupName;
     private LocalDate sessionDate;
     private String takenByName;
+    // Profile picture of whoever took the register (null when none, or not taken yet).
+    private String takenByProfilePictureUrl;
     // The register's revision (0 = no register yet). Send it back as If-Match (or expectedRevision)
     // when saving, to be refused with 412 instead of overwriting someone else's changes.
     private long revision;
@@ -36,6 +38,7 @@ public class CohortRegisterResponse {
     public record Entry(
             UUID studentId,
             String studentName,
+            String studentProfilePictureUrl,
             UUID trackId,
             String trackName,
             UUID attendanceId,

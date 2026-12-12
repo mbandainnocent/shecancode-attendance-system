@@ -3,6 +3,8 @@ package com.shecancode.attendence.Attendence.Controller;
 import com.shecancode.attendence.Attendence.Enum.AttendanceStatus;
 import com.shecancode.attendence.Attendence.Service.AttendanceService;
 import com.shecancode.attendence.Attendence.dao.AttendanceReportResponse;
+import com.shecancode.attendence.auth.model.AppUser;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -11,6 +13,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -21,9 +25,12 @@ import java.util.UUID;
 @Tag(name = "Attendance")
 public class ProgramAttendanceController {
     private final AttendanceService attendanceService;
+    private final TrainerCohortAssignmentService trainerAssignments;
 
-    public ProgramAttendanceController(AttendanceService attendanceService) {
+    public ProgramAttendanceController(AttendanceService attendanceService,
+                                       TrainerCohortAssignmentService trainerAssignments) {
         this.attendanceService = attendanceService;
+        this.trainerAssignments = trainerAssignments;
     }
 
     @GetMapping
@@ -43,7 +50,13 @@ public class ProgramAttendanceController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) UUID cohortId,
-            @RequestParam(required = false) AttendanceStatus status) {
+            @RequestParam(required = false) AttendanceStatus status,
+            @AuthenticationPrincipal AppUser caller) {
+
+        if (caller != null && caller.getRole() == com.shecancode.attendence.auth.model.Role.TRAINER
+                && (cohortId == null || !trainerAssignments.hasAccess(caller.getId(), cohortId))) {
+            throw new AccessDeniedException("Trainer must request attendance for an assigned cohort");
+        }
 
         return ResponseEntity.ok(attendanceService.getProgramAttendance(programId, from, to, cohortId, status));
     }

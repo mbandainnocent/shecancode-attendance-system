@@ -102,6 +102,7 @@ public class UnmarkedAttendanceService {
             Map<LocalDate, AttendanceStatus> own = records.getOrDefault(student.getId(), Map.of());
             for (LocalDate day : AttendanceRules.tally(days, own).unmarkedDates()) {
                 unmarked.add(new UnmarkedDay(student.getId(), AttendanceMapper.studentName(student),
+                        AttendanceMapper.profilePictureUrl(student),
                         group.getId(), group.getName(),
                         student.getTrack() == null ? null : student.getTrack().getId(),
                         student.getTrack() == null ? null : student.getTrack().getName(),

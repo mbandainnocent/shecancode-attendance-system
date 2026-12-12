@@ -32,6 +32,7 @@ import com.shecancode.attendence.registration.Model.Cohort;
 import com.shecancode.attendence.registration.Model.CohortGroup;
 import com.shecancode.attendence.registration.service.CohortGroupService;
 import com.shecancode.attendence.registration.Model.Student;
+import com.shecancode.attendence.auth.repository.UserRepository;
 import com.shecancode.attendence.registration.Repository.CohortRepository;
 import com.shecancode.attendence.registration.Repository.ProgramRepository;
 import com.shecancode.attendence.registration.Repository.StudentRepository;
@@ -69,6 +70,7 @@ public class AttendanceService {
     private final AttendanceAlertService alertService;
     private final OutboxRepository outboxRepository;
     private final OutboxEventFactory outboxEventFactory;
+    private final UserRepository userRepository;
     private final Clock clock;
 
     public AttendanceService(AttendanceRepository attendanceRepository,
@@ -82,6 +84,7 @@ public class AttendanceService {
                              AttendanceAlertService alertService,
                              OutboxRepository outboxRepository,
                              OutboxEventFactory outboxEventFactory,
+                             UserRepository userRepository,
                              Clock clock) {
         this.attendanceRepository = attendanceRepository;
         this.sessionRepository = sessionRepository;
@@ -94,6 +97,7 @@ public class AttendanceService {
         this.alertService = alertService;
         this.outboxRepository = outboxRepository;
         this.outboxEventFactory = outboxEventFactory;
+        this.userRepository = userRepository;
         this.clock = clock;
     }
 
@@ -245,6 +249,7 @@ public class AttendanceService {
                 .groupName(group.getName())
                 .sessionDate(date)
                 .takenByName(session.getTakenByName())
+                .takenByProfilePictureUrl(profilePictureOf(session.getTakenById()))
                 .revision(session.revision())
                 .records(records.stream().map(a -> AttendanceMapper.toResponseDTO(a, today, clock.getZone())).toList())
                 .skipped(skipped)
@@ -289,6 +294,14 @@ public class AttendanceService {
         return saveOne(attendance.getProgram().getId(), attendance.getCohort().getId(),
                 attendance.getGroup() == null ? null : attendance.getGroup().getId(),
                 attendance.getAttendanceRecordedDate(), entry, caller);
+    }
+
+    /** Resolve the owning cohort before authorizing an id-addressed trainer operation. */
+    @Transactional(readOnly = true)
+    public UUID cohortIdForAttendance(UUID attendanceId) {
+        return attendanceRepository.findById(attendanceId)
+                .map(a -> a.getCohort() == null ? null : a.getCohort().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance not found: " + attendanceId));
     }
 
     private StudentAttendanceSaveResponse saveOne(UUID programId, UUID cohortId, UUID groupId, LocalDate date,
@@ -345,6 +358,7 @@ public class AttendanceService {
                     return new CohortRegisterResponse.Entry(
                             student.getId(),
                             AttendanceMapper.studentName(student),
+                            AttendanceMapper.profilePictureUrl(student),
                             student.getTrack() == null ? null : student.getTrack().getId(),
                             student.getTrack() == null ? null : student.getTrack().getName(),
                             a == null ? null : a.getAttendanceId(),
@@ -362,6 +376,7 @@ public class AttendanceService {
                 .groupName(group.getName())
                 .sessionDate(date)
                 .takenByName(session.map(AttendanceSession::getTakenByName).orElse(null))
+                .takenByProfilePictureUrl(session.map(AttendanceSession::getTakenById).map(this::profilePictureOf).orElse(null))
                 .revision(session.map(AttendanceSession::revision).orElse(0L))
                 .entries(entries)
                 .build();
@@ -383,6 +398,7 @@ public class AttendanceService {
                 .map(student -> new CohortAttendanceSummaryResponse.StudentSummary(
                         student.getId(),
                         AttendanceMapper.studentName(student),
+                        AttendanceMapper.profilePictureUrl(student),
                         student.getGroup() == null ? null : student.getGroup().getId(),
                         student.getGroup() == null ? null : student.getGroup().getName(),
                         student.getTrack() == null ? null : student.getTrack().getId(),
@@ -506,6 +522,7 @@ public class AttendanceService {
         return StudentAttendanceHistoryResponse.builder()
                 .studentId(student.getId())
                 .studentName(AttendanceMapper.studentName(student))
+                .studentProfilePictureUrl(AttendanceMapper.profilePictureUrl(student))
                 .programId(programId)
                 .cohortId(student.getCohort() == null ? null : student.getCohort().getId())
                 .groupId(student.getGroup() == null ? null : student.getGroup().getId())
@@ -615,5 +632,11 @@ public class AttendanceService {
         return record.getAttendanceStatus() != dto.getAttendanceStatus()
                 || !Objects.equals(record.getCheckInTime(), newCheckIn)
                 || !Objects.equals(record.getRemarks(), dto.getRemarks());
+    }
+
+    /** Profile picture of a staff member (who took a register); null when unknown or none. */
+    private String profilePictureOf(UUID userId) {
+        return userId == null ? null
+                : userRepository.findById(userId).map(com.shecancode.attendence.auth.model.AppUser::getProfilePictureUrl).orElse(null);
     }
 }

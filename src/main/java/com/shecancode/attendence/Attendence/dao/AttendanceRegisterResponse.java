@@ -22,6 +22,8 @@ public class AttendanceRegisterResponse {
     private String groupName;
     private LocalDate sessionDate;
     private String takenByName;
+    // Profile picture of whoever took the register (null when none).
+    private String takenByProfilePictureUrl;
     // The register's revision (0 = no register yet). Send it back as If-Match (or expectedRevision)
     // when saving, to be refused with 412 instead of overwriting someone else's changes.
     private long revision;

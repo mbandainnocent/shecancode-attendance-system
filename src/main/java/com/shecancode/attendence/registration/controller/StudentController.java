@@ -8,6 +8,7 @@ import com.shecancode.attendence.registration.dao.StudentDetailResponse;
 import com.shecancode.attendence.registration.dao.StudentResponseDao;
 import com.shecancode.attendence.registration.service.StudentLifeCycleService;
 import com.shecancode.attendence.registration.service.StudentRegistrationService;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -17,6 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.shecancode.attendence.auth.model.AppUser;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,30 +32,39 @@ import java.util.UUID;
 public class StudentController {
     private final StudentRegistrationService service;
     private final StudentLifeCycleService lifeCycleService;
+    private final TrainerCohortAssignmentService trainerAssignments;
 
-    public StudentController(StudentRegistrationService service, StudentLifeCycleService lifeCycleService) {
+    public StudentController(StudentRegistrationService service, StudentLifeCycleService lifeCycleService,
+                             TrainerCohortAssignmentService trainerAssignments) {
         this.service = service;
         this.lifeCycleService = lifeCycleService;
+        this.trainerAssignments = trainerAssignments;
     }
 
     @PostMapping
-    @Operation(tags = {"Students"}, summary = "Invite a student (ADMIN only)",
-            description = "Creates a PENDING student and a disabled login account from an email, program " +
-                    "and cohort, then emails the student an activation link. The program and cohort must already " +
-                    "exist, and the cohort must belong to the program.")
+    @Operation(tags = {"Students"}, summary = "Invite a student (ADMIN or TRAINER)",
+            description = "Creates a PENDING student and a disabled login account from an email, program, " +
+                    "cohort and (when the cohort has groups) group, then emails the student an activation link. " +
+                    "An admin sets up the program, cohort and groups first: the cohort must exist, belong to " +
+                    "the program and be open.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Student invited. The account always exists; "
                     + "invitationEmailSent is false when the email could not be sent (resend via /api/v1/auth/resend-activation)"),
-            @ApiResponse(responseCode = "400", description = "Validation failed, or cohort does not belong to program", content = @Content),
+            @ApiResponse(responseCode = "400", description = "Validation failed, cohort does not belong to program, "
+                    + "group/track invalid, or enrolledOn outside the cohort's dates", content = @Content),
             @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
-            @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN or TRAINER", content = @Content),
             @ApiResponse(responseCode = "404", description = "Cohort or program not found", content = @Content),
-            @ApiResponse(responseCode = "409", description = "A student with this email already exists", content = @Content)
+            @ApiResponse(responseCode = "409", description = "A student with this email already exists, or the "
+                    + "cohort is closed", content = @Content)
     })
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<StudentResponseDao> addStudent(@Valid @RequestBody AdminCreateStudentRequest request){
+    @PreAuthorize("hasAnyRole('ADMIN','TRAINER')")
+    public ResponseEntity<StudentResponseDao> addStudent(@Valid @RequestBody AdminCreateStudentRequest request,
+                                                         @AuthenticationPrincipal AppUser caller) {
+        requireAssignedCohort(caller, request.getCohortId());
         StudentResponseDao registeredStudent = service.createStudentAccount(request);
-        log.info("Student invited successfully");
+        log.info("Student [{}] invited by {} [{}]", registeredStudent.getStudentId(),
+                caller == null ? "unknown" : caller.getRole(), caller == null ? "unknown" : caller.getUsername());
         return new ResponseEntity<>(registeredStudent, HttpStatus.CREATED);
     }
 
@@ -103,7 +116,9 @@ public class StudentController {
             @RequestParam(required = false) Status status,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal AppUser caller) {
+        requireAssignedCohort(caller, cohortId);
         return ResponseEntity.ok(lifeCycleService.search(programId, cohortId, status, search, page, size));
     }
 
@@ -117,7 +132,17 @@ public class StudentController {
             @ApiResponse(responseCode = "404", description = "Student not found", content = @Content)
     })
     @PreAuthorize("hasAnyRole('ADMIN','TRAINER','FINANCE')")
-    public ResponseEntity<StudentDetailResponse> getStudent(@PathVariable UUID studentId) {
-        return ResponseEntity.ok(lifeCycleService.getStudent(studentId));
+    public ResponseEntity<StudentDetailResponse> getStudent(@PathVariable UUID studentId,
+                                                            @AuthenticationPrincipal AppUser caller) {
+        StudentDetailResponse response = lifeCycleService.getStudent(studentId);
+        requireAssignedCohort(caller, response.student().getCohortId());
+        return ResponseEntity.ok(response);
+    }
+
+    private void requireAssignedCohort(AppUser caller, UUID cohortId) {
+        if (caller != null && caller.getRole() == com.shecancode.attendence.auth.model.Role.TRAINER
+                && (cohortId == null || !trainerAssignments.hasAccess(caller.getId(), cohortId))) {
+            throw new AccessDeniedException("Trainer must be assigned to the requested cohort");
+        }
     }
 }

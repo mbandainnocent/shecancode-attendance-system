@@ -105,6 +105,7 @@ public class AuthService {
                 .refreshToken(refreshToken)
                 .tokenType("Bearer")
                 .expiresIn(jwtService.getAccessTokenExpirationSeconds())
+                .user(UserProfileService.toResponse(user))
                 .build();
     }
 }

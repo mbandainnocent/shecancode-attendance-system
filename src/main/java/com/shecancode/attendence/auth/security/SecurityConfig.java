@@ -172,6 +172,12 @@ private final JwtAuthenticationFilter jwtAuthFilter;
 
                         .requestMatchers("/api/v1/cohorts/**").hasRole("ADMIN")
 
+                        // Cohorts and their groups: staff read them; only ADMIN sets them up. Checked here
+                        // so a refused caller gets 403 before the request body is validated.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/cohort", "/api/v1/cohort/**")
+                        .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
+                        .requestMatchers("/api/v1/cohort", "/api/v1/cohort/**").hasRole("ADMIN")
+
                         .requestMatchers("/api/v1/trainers/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/finance-users/**").hasRole("ADMIN")
 
@@ -180,6 +186,9 @@ private final JwtAuthenticationFilter jwtAuthFilter;
                         // is wrongly blocked (403) on their own /me endpoints.
                         .requestMatchers("/api/v1/students/me/**").hasRole("STUDENT")
 
+                        // Admins and trainers add students to an existing cohort; every other
+                        // student change (lifecycle, delete) stays ADMIN-only.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/students").hasAnyRole("ADMIN", "TRAINER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/students/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/students/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/students/lifecycle/**").hasRole("ADMIN")
@@ -201,9 +210,10 @@ private final JwtAuthenticationFilter jwtAuthFilter;
                         .requestMatchers(HttpMethod.GET, "/api/v1/programs/*/attendance", "/api/v1/programs/*/participants")
                         .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
 
-                        // FINANCE needs to browse programs to reach cohort attendance.
+                        // FINANCE browses programs to reach cohort attendance; TRAINER to pick the
+                        // program and cohort for attendance and for adding students.
                         .requestMatchers(HttpMethod.GET, "/api/v1/programs", "/api/v1/programs/*")
-                        .hasAnyRole("ADMIN", "FINANCE")
+                        .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
                         .requestMatchers("/api/v1/programs/**").hasRole("ADMIN")
 
                         // Every role manages its own bio/profile picture; must precede the
