@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- The one design every email uses. A template passes its title, its subtitle and its own content. -->
+<html xmlns:th="http://www.thymeleaf.org" lang="en" th:fragment="page(title, subtitle, content)">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="color-scheme" content="light"/>
+    <title th:text="${title}">Title</title>
+</head>
+<body style="margin:0;padding:0;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#000000;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff;">
+    <tr>
+        <td align="center" style="padding:32px 20px 40px;">
+            <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;">
+                <tr>
+                    <td align="center" style="padding:0 0 56px;">
+                        <h1 style="margin:0;font-size:24px;line-height:1.3;font-weight:bold;" th:text="${title}">Title</h1>
+                        <p style="margin:6px 0 0;font-size:16px;line-height:1.5;" th:text="${subtitle}">Subtitle</p>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="font-size:16px;line-height:1.6;">
+                        <th:block th:replace="${content}">Content</th:block>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:32px 0 0;font-size:13px;line-height:1.6;color:#555555;">
+                        <p style="margin:0;">Igire Rwanda, <span th:text="${appName}">SheCanCODE</span></p>
+                        <p style="margin:0;">This message was sent automatically. For help, contact your programme office.</p>
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>
+
+<!-- The button, and under it the small print about its link. -->
+<th:block th:fragment="action(label, url, note)">
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0;">
+        <tr><td bgcolor="#0f6048" style="border-radius:6px;background-color:#0f6048;">
+            <a th:href="${url}" href="#" th:text="${label}"
+               style="display:inline-block;padding:16px 25px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;">Open</a>
+        </td></tr>
+    </table>
+    <p style="font-size:13px;line-height:1.6;color:#555555;margin:0;">
+        <span th:text="${note}">The link works once.</span><br/>
+        If the button does not open, use this address:<br/>
+        <a th:href="${url}" th:text="${url}" href="#" style="color:#0f6048;word-break:break-all;">https://app</a>
+    </p>
+</th:block>

@@ -65,6 +65,17 @@ class ActivationServiceTest {
                 .build();
     }
 
+    @Test
+    void aDeactivatedAccountCannotLetItselfBackIn() {
+        AppUser user = AppUser.builder().username("trainer@example.com").role(Role.TRAINER)
+                .password("hashed:old").enabled(false).accountStatus(AccountStatus.ACTIVE).build();
+        when(userRepository.findByUsername("trainer@example.com")).thenReturn(Optional.of(user));
+
+        assertThrows(ActivationTokenException.class, () -> activationService.resendActivation("trainer@example.com"));
+        assertFalse(user.isEnabled());
+        verifyNoInteractions(emailService);
+    }
+
     private AppUser invitedStudent() {
         return AppUser.builder()
                 .username("aline@example.com")

@@ -5,6 +5,8 @@ import com.shecancode.attendence.auth.model.Role;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.shecancode.attendence.auth.dto.UpdateBioRequest;
 import com.shecancode.attendence.auth.dto.UserProfileResponse;
+import com.shecancode.attendence.auth.dto.UpdateUserRequest;
+import com.shecancode.attendence.auth.service.UserAdminService;
 import com.shecancode.attendence.auth.service.UserProfileService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -29,6 +31,7 @@ import java.util.UUID;
 public class UserProfileController {
 
     private final UserProfileService profileService;
+    private final UserAdminService userAdminService;
 
     @GetMapping
     @Operation(summary = "List user accounts (ADMIN only)",
@@ -99,6 +102,26 @@ public class UserProfileController {
     })
     public ResponseEntity<UserProfileResponse> deleteProfilePicture(Authentication authentication) {
         return ResponseEntity.ok(profileService.deleteProfilePicture(authentication.getName()));
+    }
+
+    @PatchMapping("/{userId}")
+    @Operation(summary = "Edit any account (ADMIN only)",
+            description = "Admins, trainers, finance users and students. Only the fields sent are changed. A new email "
+                    + "signs the person out everywhere, and re-sends the invitation when they had not accepted it. "
+                    + "`enabled: false` blocks sign-in immediately; `true` restores it. The role cannot be changed.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Account updated"),
+            @ApiResponse(responseCode = "400", description = "Invalid field (see fieldErrors)", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN", content = @Content),
+            @ApiResponse(responseCode = "404", description = "User not found", content = @Content),
+            @ApiResponse(responseCode = "409", description = "Email already used", content = @Content)
+    })
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<UserProfileResponse> updateUser(@PathVariable UUID userId,
+                                                          @Valid @RequestBody UpdateUserRequest request,
+                                                          Authentication authentication) {
+        return ResponseEntity.ok(userAdminService.update(userId, request, authentication.getName()));
     }
 
     @GetMapping("/{userId}/profile")

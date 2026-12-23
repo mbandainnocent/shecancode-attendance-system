@@ -82,7 +82,7 @@ public class UserProfileService {
                     "invalidate", true,
                     "resource_type", "image",
                     // Normalise to a square avatar on upload so clients need no transforms.
-                    "transformation", "c_fill,g_face,w_400,h_400,q_auto,f_auto"));
+                    "transformation", "c_fill,g_face,w_400,h_400,q_auto"));
         } catch (IOException | RuntimeException ex) {
             log.error("Profile picture upload failed for user [{}]", user.getId(), ex);
             throw new ImageUploadException("Profile picture upload failed.", ex);
@@ -138,6 +138,7 @@ public class UserProfileService {
                 .profilePictureUrl(user.getProfilePictureUrl())
                 .createdAt(user.getCreatedAt())
                 .enabled(user.isEnabled())
+                .onboardingCompleted(user.isOnboardingCompleted())
                 .build();
     }
 

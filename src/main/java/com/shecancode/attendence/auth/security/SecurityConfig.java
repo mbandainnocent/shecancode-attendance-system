@@ -178,6 +178,7 @@ private final JwtAuthenticationFilter jwtAuthFilter;
                         .hasAnyRole("ADMIN", "TRAINER", "FINANCE")
                         .requestMatchers("/api/v1/cohort", "/api/v1/cohort/**").hasRole("ADMIN")
 
+                        .requestMatchers("/api/v1/trainers/me/**").hasRole("TRAINER")
                         .requestMatchers("/api/v1/trainers/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/finance-users/**").hasRole("ADMIN")
 

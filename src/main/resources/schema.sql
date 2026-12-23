@@ -1,6 +1,8 @@
 -- ==========================================
 -- 1. DROP TABLES (children first)
 -- ==========================================
+DROP TABLE IF EXISTS terms_acceptance CASCADE;
+DROP TABLE IF EXISTS student_group_move CASCADE;
 DROP TABLE IF EXISTS activation_token CASCADE;
 DROP TABLE IF EXISTS attendance_alert CASCADE;
 DROP TABLE IF EXISTS attendance CASCADE;
@@ -99,6 +101,25 @@ CREATE TABLE student (
                              FOREIGN KEY (program_id)
                                  REFERENCES program (program_id)
     -- fk_student_user is added after app_user is created (see below)
+);
+
+-- ==========================================
+-- 4a. GROUPS A STUDENT WAS IN BEFORE THE CURRENT ONE, AND THEIR SIGNED AGREEMENTS
+-- ==========================================
+CREATE TABLE student_group_move (
+                         student_id UUID NOT NULL REFERENCES student (student_id),
+                         from_group_id UUID NOT NULL,
+                         moved_on DATE NOT NULL
+);
+CREATE INDEX idx_student_group_move_student ON student_group_move (student_id);
+
+CREATE TABLE terms_acceptance (
+                         id UUID PRIMARY KEY,
+                         student_id UUID NOT NULL REFERENCES student (student_id),
+                         version VARCHAR(50) NOT NULL,
+                         signed_name VARCHAR(150) NOT NULL,
+                         signed_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                         CONSTRAINT uk_terms_acceptance_student_version UNIQUE (student_id, version)
 );
 
 -- ==========================================

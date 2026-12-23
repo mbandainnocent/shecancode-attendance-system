@@ -66,6 +66,15 @@ public class AppUser implements UserDetails {
     @Column(name = "profile_picture_public_id")
     private String profilePicturePublicId;
 
+    /**
+     * Whether this person has nothing left to fill in. A student is done once their profile is
+     * saved; staff have no profile step, so they are done once they accept the invitation.
+     */
+    public boolean isOnboardingCompleted() {
+        if (accountStatus == null) return role != Role.STUDENT;
+        return accountStatus == AccountStatus.PROFILE_COMPLETE || accountStatus == AccountStatus.ACTIVE;
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));

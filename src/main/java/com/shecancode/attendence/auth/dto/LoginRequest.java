@@ -10,7 +10,7 @@ import lombok.Data;
 public class LoginRequest {
     @NotBlank(message = "Email is required")
     @Email(message = "Email must be a valid email address")
-    @Schema(example = "admin@shecancode.org", description = "Email address of the account (admin, trainer or student). Seeded: admin@shecancode.org / trainer1@shecancode.org")
+    @Schema(example = "admin@shecancode.org", description = "Email address of the account (admin, trainer or student). Seeded: admin@shecancode.org / trainer1@shecancode.org / finance1@shecancode.org / existing@example.com")
     private String email;
 
     @NotBlank(message = "Password is required")

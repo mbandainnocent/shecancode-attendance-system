@@ -220,6 +220,40 @@ paths:
         '403':
           description: Caller is not an ADMIN
 
+  /api/v1/users/{userId}:
+    patch:
+      tags: [User Profile]
+      summary: Edit any account (ADMIN only)
+      description: >
+        Admins, trainers, finance users and students. Only the fields sent are changed. A new email signs
+        the person out everywhere, and re-sends the invitation when they had not accepted it yet.
+        enabled=false blocks sign-in immediately; true restores it. The role cannot be changed, an admin
+        cannot change their own email or access, and a student's name is edited on the student record.
+      operationId: updateUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: Account updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfileResponse' }
+        '400':
+          description: Invalid field (see fieldErrors)
+        '403':
+          description: Caller is not an ADMIN
+        '404':
+          description: User not found
+        '409':
+          description: Email already used
+
   /api/v1/admin/stipend-sync/attendance:
     post:
       tags: [Administration]
@@ -324,6 +358,46 @@ paths:
           description: A user with this email already exists
         '502':
           description: Invitation email could not be sent
+
+  /api/v1/trainers/me/cohorts:
+    get:
+      tags: [Trainers]
+      summary: The cohorts I am assigned to (TRAINER only)
+      operationId: getMyCohorts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Assigned cohorts, newest first; empty when nothing is assigned
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TrainerCohortResponse' }
+        '403':
+          description: Caller is not a TRAINER
+
+  /api/v1/trainers/{trainerId}/cohorts:
+    get:
+      tags: [Trainers]
+      summary: The cohorts a trainer is assigned to (ADMIN only)
+      operationId: getTrainerCohorts
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: trainerId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Assigned cohorts, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TrainerCohortResponse' }
+        '403':
+          description: Caller is not an ADMIN
+        '404':
+          description: No trainer with this id
 
   # ─── COHORT MANAGEMENT ─────────────────────────────────────────────────────
   /api/v1/cohort:
@@ -957,6 +1031,32 @@ paths:
         '404':
           description: Student record or stipend configuration not found
 
+  /api/v1/students/me/terms:
+    post:
+      tags: [Students]
+      summary: Sign the participant agreement (STUDENT only)
+      description: >
+        Stores the typed name, the version signed and the server's time. Signing the same version again
+        returns the first signature. The latest one is `agreement` on the student record.
+      operationId: acceptTerms
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptTermsRequest' }
+      responses:
+        '200':
+          description: The stored signature
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TermsAcceptanceResponse' }
+        '400':
+          description: Validation failed
+        '403':
+          description: Caller is not a STUDENT
+
   /api/v1/students/me/profile:
     put:
       tags: [Students]
@@ -1584,6 +1684,35 @@ components:
             The account always exists once this is returned (201). False when the invitation email could
             not be sent; resend it with POST /api/v1/auth/resend-activation.
 
+    UpdateUserRequest:
+      type: object
+      description: Fields left out are not changed.
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 150 }
+        email: { type: string, format: email }
+        bio: { type: string, maxLength: 500, description: Blank clears it }
+        enabled: { type: boolean }
+
+    TrainerCohortResponse:
+      type: object
+      properties:
+        assignedAt: { type: string, format: date-time }
+        cohort: { $ref: '#/components/schemas/CohortResponseDao' }
+
+    AcceptTermsRequest:
+      type: object
+      required: [signedName, version]
+      properties:
+        signedName: { type: string, minLength: 2, maxLength: 150 }
+        version: { type: string, maxLength: 50 }
+
+    TermsAcceptanceResponse:
+      type: object
+      properties:
+        version: { type: string }
+        signedName: { type: string }
+        signedAt: { type: string, format: date-time }
+
     UserProfileResponse:
       type: object
       properties:
@@ -1601,7 +1730,13 @@ components:
           description: When the account was created; null for accounts created before this was recorded
         enabled:
           type: boolean
-          description: False until the invitation has been accepted
+          description: False until the invitation has been accepted, or after an admin deactivated the account
+        onboardingCompleted:
+          type: boolean
+          description: True when nothing is left to fill in (a student's profile is saved; staff accepted their invitation)
+        invitationEmailSent:
+          type: boolean
+          description: Only on an edit that changed the email of somebody still invited
 
     ErrorResponse:
       type: object
@@ -1857,6 +1992,21 @@ components:
       properties:
         profilePictureUrl: { type: string, nullable: true, description: The student's profile picture }
         studentId: { type: string, format: uuid }
+        userId: { type: string, format: uuid, nullable: true, description: The login account }
+        accountStatus: { type: string, nullable: true, enum: [INVITED, PROFILE_INCOMPLETE, PROFILE_COMPLETE, ACTIVE] }
+        onboardingCompleted: { type: boolean, description: Whether the student has saved their profile }
+        bio: { type: string, nullable: true }
+        groupId: { type: string, format: uuid }
+        groupName: { type: string }
+        trackId: { type: string, format: uuid }
+        trackName: { type: string }
+        enrolledOn: { type: string, format: date }
+        leftOn: { type: string, format: date, nullable: true }
+        accountCreatedAt: { type: string, format: date-time, nullable: true }
+        agreement:
+          allOf: [{ $ref: '#/components/schemas/TermsAcceptanceResponse' }]
+          nullable: true
+          description: The agreement signed last. Only on single-student views; null until signed.
         studentFirstName: { type: string }
         studentLastName: { type: string }
         phoneNumber: { type: string }

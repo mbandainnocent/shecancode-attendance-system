@@ -150,14 +150,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EmailDeliveryException.class)
     public ResponseEntity<ErrorResponse> handleMailException(EmailDeliveryException ex, HttpServletRequest request) {
         return respond(HttpStatus.BAD_GATEWAY, "Email Delivery Failed",
-                "We could not send the email at this time. Please try again later.", request);
+                "We are sorry, the email was not sent because of a problem on our side. Please try again in a few minutes.", request);
     }
 
     // Never leak image-provider internals to the client.
     @ExceptionHandler(ImageUploadException.class)
     public ResponseEntity<ErrorResponse> handleImageUpload(ImageUploadException ex, HttpServletRequest request) {
         return respond(HttpStatus.BAD_GATEWAY, "Image Upload Failed",
-                "We could not store the image at this time. Please try again later.", request);
+                "We are sorry, your photo was not saved because of a problem on our side. Your picture is fine. Please try again later.", request);
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

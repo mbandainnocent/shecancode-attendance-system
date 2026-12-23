@@ -67,6 +67,7 @@ class TrainerRoleAccessTest {
     @MockBean private TrainerService trainerService;
     @MockBean private FinanceUserService financeUserService;
     @MockBean private StudentDailyStipendService studentDailyStipendService;
+    @MockBean private com.shecancode.attendence.registration.service.TermsService termsService;
     @MockBean private TrainerCohortAssignmentService trainerCohortAssignmentService;
 
     @Test

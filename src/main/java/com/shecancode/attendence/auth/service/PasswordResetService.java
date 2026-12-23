@@ -95,7 +95,7 @@ public class PasswordResetService {
                 .expiresAt(now.plus(expiryMinutes, ChronoUnit.MINUTES))
                 .build());
         try {
-            emailService.sendPasswordReset(email, buildResetUrl(token.getToken()), token.getExpiresAt());
+            emailService.sendPasswordReset(email, user.getFullName(), buildResetUrl(token.getToken()), token.getExpiresAt());
             log.info("Password reset link sent to [{}]", email);
         } catch (EmailDeliveryException e) {
             // Answer like any other request (no account enumeration); the user can ask again.

@@ -7,6 +7,8 @@ import lombok.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -63,6 +65,12 @@ public class Student {
     private CohortTrack track;
 
     // Enrolment window: attendance and stipend only count days from enrolledOn to leftOn.
+    /** The groups they were in before the current one, so each group's days count only while they were in it. */
+    @ElementCollection
+    @CollectionTable(name = "student_group_move", joinColumns = @JoinColumn(name = "student_id"))
+    @Builder.Default
+    private List<GroupMove> groupMoves = new ArrayList<>();
+
     @Column(name = "enrolled_on")
     private LocalDate enrolledOn;
 
@@ -83,6 +91,21 @@ public class Student {
     // Soft delete: set when an admin deletes the student; history is kept.
     @Column(name = "deleted_at")
     private Instant deletedAt;
+
+    /** Puts the student in a group, remembering the one they leave. */
+    public void moveToGroup(CohortGroup newGroup, LocalDate today) {
+        UUID from = group == null ? null : group.getId();
+        group = newGroup;
+        if (from == null || from.equals(newGroup.getId())) return;
+        GroupMove todays = groupMoves.stream().filter(m -> today.equals(m.getMovedOn())).findFirst().orElse(null);
+        if (todays == null) {
+            groupMoves.add(new GroupMove(from, today));
+        } else if (todays.getFromGroupId().equals(newGroup.getId())) {
+            // Moved and moved back on the same day: as if it never happened.
+            groupMoves.remove(todays);
+        }
+        // Otherwise a second move today: they were never in the group in between.
+    }
 
     public String getFullName() {
         return studentFirstName + " " + studentLastName;

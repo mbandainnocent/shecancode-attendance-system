@@ -69,7 +69,7 @@ class AlertNotificationServiceTest {
         notificationService.notifyAlerts(List.of(consecutive.getId(), total.getId()));
 
         verify(emailService).sendAbsenceAlertToStudent(eq("ada@x.org"), eq("Ada L"), eq("Backend"), eq("C1"),
-                eq(List.of("3 absences in a row (as of 2026-03-10)", "3 absences in total (as of 2026-03-10)")));
+                eq(List.of("3 absences in a row, up to 10 March 2026", "3 absences in total, up to 10 March 2026")));
         verify(emailService).sendAbsenceAlertToTrainer(eq("t@x.org"), eq("Trainer T"), eq("Ada L"), any(), any(), anyList());
         assertNotNull(consecutive.getStudentNotifiedAt());
         assertNotNull(total.getTrainerNotifiedAt());

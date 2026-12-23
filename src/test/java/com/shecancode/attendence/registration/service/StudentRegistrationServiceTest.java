@@ -47,6 +47,8 @@ class StudentRegistrationServiceTest {
     @Mock
     private StudentSyncPublisher syncPublisher;
     @Mock
+    private TermsService termsService;
+    @Mock
     private StudentRepository studentRepository;
     @Mock
     private CohortRepository cohortRepository;

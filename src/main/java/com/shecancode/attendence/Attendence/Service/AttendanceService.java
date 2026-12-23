@@ -270,7 +270,10 @@ public class AttendanceService {
         }
         Student student = studentRepository.findByIdAndDeletedAtIsNull(studentId)
                 .orElseThrow(() -> new StudentNotFoundException("Student not found: " + studentId));
-        return saveOne(programId, cohortId, student.getGroup() == null ? null : student.getGroup().getId(), date,
+        // The group they were in on that day, which is not the current one for a student who moved since.
+        UUID groupId = GroupClassDays.groupOn(student.getGroup() == null ? null : student.getGroup().getId(),
+                student.getGroupMoves(), date);
+        return saveOne(programId, cohortId, groupId, date,
                 toEntry(studentId, request.getAttendanceStatus(), request.getCheckInTime(), request.getRemarks()),
                 caller);
     }
@@ -621,7 +624,11 @@ public class AttendanceService {
         boolean inCohort = student.getCohort() != null && student.getCohort().getId().equals(cohortId)
                 && student.getProgram() != null && student.getProgram().getId().equals(programId);
         if (!inCohort) return SkippedStudent.Reason.NOT_IN_COHORT;
-        if (student.getGroup() == null || !student.getGroup().getId().equals(groupId)) {
+        boolean inGroup = student.getGroup() != null && student.getGroup().getId().equals(groupId);
+        // Their earlier group's register can still be corrected for the days they were in it.
+        boolean wasInGroup = student.getGroupMoves().stream()
+                .anyMatch(m -> m.getFromGroupId().equals(groupId) && !date.isAfter(m.getMovedOn()));
+        if (!inGroup && !wasInGroup) {
             return SkippedStudent.Reason.NOT_IN_GROUP;
         }
         return AttendanceScoreService.enrolment(student).contains(date) ? null : SkippedStudent.Reason.NOT_ENROLLED;

@@ -9,10 +9,18 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import com.shecancode.attendence.auth.model.AppUser;
+import com.shecancode.attendence.registration.dao.TrainerCohortResponse;
+import com.shecancode.attendence.registration.service.TrainerCohortAssignmentService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class TrainerController {
 
     private final TrainerService trainerService;
+    private final TrainerCohortAssignmentService assignmentService;
 
     @PostMapping
     @Operation(summary = "Invite a trainer (ADMIN only)",
@@ -41,5 +50,21 @@ public class TrainerController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<InvitedAccountResponse> inviteTrainer(@Valid @RequestBody TrainerInviteRequest request) {
         return new ResponseEntity<>(trainerService.inviteTrainer(request), HttpStatus.CREATED);
+    }
+
+    @GetMapping("/me/cohorts")
+    @Operation(summary = "The cohorts I am assigned to (TRAINER only)",
+            description = "With programme, dates, groups, tracks and number of active participants, newest cohort first. "
+                    + "Empty when nothing is assigned yet.")
+    @PreAuthorize("hasRole('TRAINER')")
+    public List<TrainerCohortResponse> myCohorts(@AuthenticationPrincipal AppUser caller) {
+        return assignmentService.cohortsOf(caller.getId());
+    }
+
+    @GetMapping("/{trainerId}/cohorts")
+    @Operation(summary = "The cohorts a trainer is assigned to (ADMIN only)")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<TrainerCohortResponse> cohorts(@PathVariable UUID trainerId) {
+        return assignmentService.cohortsOf(trainerId);
     }
 }

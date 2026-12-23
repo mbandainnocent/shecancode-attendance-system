@@ -50,6 +50,9 @@ public class OutboxEventFactory {
                 .stipendCurrency(cohort.getStipendCurrency())
                 .groupId(group == null ? null : group.getId())
                 .groupName(group == null ? null : group.getName())
+                .groupMoves(student.getGroupMoves().stream()
+                        .sorted(java.util.Comparator.comparing(
+                                com.shecancode.attendence.registration.Model.GroupMove::getMovedOn)).toList())
                 .trackId(track == null ? null : track.getId())
                 .trackName(track == null ? null : track.getName())
                 .enrolledOn(student.getEnrolledOn())

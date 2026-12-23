@@ -48,6 +48,7 @@ public class StudentRegistrationService {
     private final StudentProfileRepository profileRepository;
     private final StudentProfileService profileService;
     private final StudentSyncPublisher syncPublisher;
+    private final TermsService termsService;
     private final Clock clock;
 
     /**
@@ -147,6 +148,7 @@ public class StudentRegistrationService {
         AppUser user = student.getUser();
         if (user != null) {
             user.setAccountStatus(AccountStatus.PROFILE_COMPLETE);
+            user.setFullName(student.getFullName());
             userRepository.save(user);
         }
 
@@ -154,14 +156,19 @@ public class StudentRegistrationService {
         Student saved = studentRepository.save(student);
         // The stipend service gets the student's name from here.
         syncPublisher.studentChanged(saved);
-        return StudentMapper.toDTO(saved, profile);
+        return withAgreement(StudentMapper.toDTO(saved, profile));
     }
 
     @Transactional(readOnly = true)
     public StudentResponseDao getMyProfile(String email) {
         Student student = studentRepository.findByEmail(email)
                 .orElseThrow(() -> new StudentNotFoundException("No student found for [" + LoggingUtils.sanitizeForLogging(email) + "]."));
-        return StudentMapper.toDTO(student, profileRepository.findByStudent_Id(student.getId()).orElse(null));
+        return withAgreement(StudentMapper.toDTO(student, profileRepository.findByStudent_Id(student.getId()).orElse(null)));
+    }
+
+    private StudentResponseDao withAgreement(StudentResponseDao dto) {
+        dto.setAgreement(termsService.latest(dto.getStudentId()));
+        return dto;
     }
 
     /** Defaults to today, or the cohort start if that is later; must lie within the cohort's dates. */

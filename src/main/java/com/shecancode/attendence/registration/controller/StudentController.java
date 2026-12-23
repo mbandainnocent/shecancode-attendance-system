@@ -1,5 +1,8 @@
 package com.shecancode.attendence.registration.controller;
 
+import com.shecancode.attendence.registration.dao.AcceptTermsRequest;
+import com.shecancode.attendence.registration.dao.TermsAcceptanceResponse;
+import com.shecancode.attendence.registration.service.TermsService;
 import com.shecancode.attendence.registration.dao.AdminCreateStudentRequest;
 import com.shecancode.attendence.registration.dao.CompleteProfileRequest;
 import com.shecancode.attendence.registration.Enum.Status;
@@ -39,14 +42,17 @@ public class StudentController {
     private final StudentLifeCycleService lifeCycleService;
     private final TrainerCohortAssignmentService trainerAssignments;
     private final StudentDailyStipendService dailyStipendService;
+    private final TermsService termsService;
 
     public StudentController(StudentRegistrationService service, StudentLifeCycleService lifeCycleService,
                              TrainerCohortAssignmentService trainerAssignments,
-                             StudentDailyStipendService dailyStipendService) {
+                             StudentDailyStipendService dailyStipendService,
+                             TermsService termsService) {
         this.service = service;
         this.lifeCycleService = lifeCycleService;
         this.trainerAssignments = trainerAssignments;
         this.dailyStipendService = dailyStipendService;
+        this.termsService = termsService;
     }
 
     @PostMapping
@@ -111,6 +117,17 @@ public class StudentController {
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<StudentDailyStipendResponse> getMyDailyStipend(Authentication authentication) {
         return ResponseEntity.ok(dailyStipendService.getDailyStipend(authentication.getName()));
+    }
+
+    @PostMapping("/me/terms")
+    @Operation(tags = {"Students"}, summary = "Sign the participant agreement (STUDENT only)",
+            description = "Stores the typed name, the version signed and the server's time. Signing the same version "
+                    + "again returns the first signature. The latest one is `agreement` on GET /students/me and "
+                    + "GET /students/{studentId}.")
+    @PreAuthorize("hasRole('STUDENT')")
+    public TermsAcceptanceResponse acceptTerms(Authentication authentication,
+                                               @Valid @RequestBody AcceptTermsRequest request) {
+        return termsService.accept(authentication.getName(), request);
     }
 
     @PutMapping("/me/profile")

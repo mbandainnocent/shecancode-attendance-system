@@ -37,9 +37,12 @@ public class StudentDailyStipendService {
         YearMonth period = YearMonth.now(clock);
         LocalDate today = LocalDate.now(clock);
         LocalDate through = period.equals(YearMonth.from(today)) ? today : period.atEndOfMonth();
-        int classDays = student.getGroup() == null ? 0 : sessionRepository
-                .findByGroupIdInAndSessionDateBetween(java.util.List.of(student.getGroup().getId()),
-                        period.atDay(1), through).size();
+        // Sessions of every group they were in this month, each only while they were in it.
+        int classDays = student.getGroup() == null ? 0 : GroupClassDays.of(
+                student.getGroup().getId(), student.getGroupMoves(),
+                group -> sessionRepository.findByGroupIdInAndSessionDateBetween(
+                                java.util.List.of(group), period.atDay(1), through).stream()
+                        .map(com.shecancode.attendence.Attendence.Model.AttendanceSession::getSessionDate).toList()).size();
         var dailyAmount = classDays == 0 ? null : cohort.getStipendAmount()
                 .divide(java.math.BigDecimal.valueOf(classDays), 4, RoundingMode.HALF_UP);
 

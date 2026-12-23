@@ -15,6 +15,10 @@ public interface TrainerCohortAssignmentRepository extends JpaRepository<Trainer
     @Query("select a.cohort.id from TrainerCohortAssignment a where a.trainer.id = :trainerId and a.cohort.deletedAt is null")
     List<UUID> findCohortIdsByTrainerId(@Param("trainerId") UUID trainerId);
 
+    @Query("select a from TrainerCohortAssignment a join fetch a.cohort c left join fetch c.program "
+            + "where a.trainer.id = :trainerId and c.deletedAt is null order by c.startDate desc, c.cohortNumber")
+    List<TrainerCohortAssignment> findByTrainerIdWithCohort(@Param("trainerId") UUID trainerId);
+
     @Query("select a from TrainerCohortAssignment a join fetch a.trainer where a.cohort.id = :cohortId order by a.trainer.fullName")
     List<TrainerCohortAssignment> findByCohortIdWithTrainer(@Param("cohortId") UUID cohortId);
 }

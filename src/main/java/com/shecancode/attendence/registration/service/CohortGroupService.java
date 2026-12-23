@@ -170,7 +170,8 @@ public class CohortGroupService {
         }
         cohort.addGroup(group);
         cohort.setHasGroups(true);
-        cohortRepository.saveAndFlush(cohort);
+        // Persist the group itself: saving the cohort would merge it and leave this instance without its ids.
+        groupRepository.saveAndFlush(group);
         log.info("Group '{}' added to cohort {}", name, cohortId);
         return CohortMapper.toGroupResponse(group);
     }
@@ -208,8 +209,9 @@ public class CohortGroupService {
         CohortGroup group = resolveGroup(cohort, groupId);
         String name = clean(trackName, "Track name");
         requireUniqueTrackName(group, name, null);
-        group.addTrack(CohortTrack.builder().name(name).build());
-        groupRepository.saveAndFlush(group);
+        CohortTrack track = CohortTrack.builder().name(name).build();
+        group.addTrack(track);
+        trackRepository.saveAndFlush(track);
         return CohortMapper.toGroupResponse(group);
     }
 

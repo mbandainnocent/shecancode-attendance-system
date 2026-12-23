@@ -13,6 +13,12 @@ import java.util.UUID;
 public class StudentResponseDao {
 
     private UUID studentId;
+    /** The login account, which is what /users/{userId} is addressed by. */
+    private UUID userId;
+    private com.shecancode.attendence.auth.model.AccountStatus accountStatus;
+    /** Whether the student has completed onboarding (saved their profile). */
+    private boolean onboardingCompleted;
+    private String bio;
 
     private String studentFirstName;
 
@@ -68,4 +74,6 @@ public class StudentResponseDao {
     // Only filled on single-student views (my profile, student detail); omitted in lists.
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private StudentProfileResponse profile;
+    /** The participant agreement they signed last. Only on single-student views; null until signed. */
+    private TermsAcceptanceResponse agreement;
 }

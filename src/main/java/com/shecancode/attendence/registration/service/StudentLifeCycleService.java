@@ -68,6 +68,7 @@ public class StudentLifeCycleService {
     private final AttendanceScoreService scoreService;
     private final StudentSyncPublisher syncPublisher;
     private final AttendanceAlertRepository alertRepository;
+    private final TermsService termsService;
     private final Clock clock;
 
     public StudentLifeCycleService(StudentRepository repository, UserRepository userRepository,
@@ -76,6 +77,7 @@ public class StudentLifeCycleService {
                                    AttendanceScoreService scoreService,
                                    StudentSyncPublisher syncPublisher,
                                    AttendanceAlertRepository alertRepository,
+                                   TermsService termsService,
                                    Clock clock) {
         this.repository = repository;
         this.userRepository = userRepository;
@@ -84,6 +86,7 @@ public class StudentLifeCycleService {
         this.scoreService = scoreService;
         this.syncPublisher = syncPublisher;
         this.alertRepository = alertRepository;
+        this.termsService = termsService;
         this.clock = clock;
     }
 
@@ -111,7 +114,9 @@ public class StudentLifeCycleService {
         Student student = findStudent(studentId);
         AttendanceScore score = scoreService.score(student);
         StudentProfile profile = profileRepository.findByStudent_Id(studentId).orElse(null);
-        return new StudentDetailResponse(StudentMapper.toDTO(student, profile), AttendanceSummaryDto.of(score));
+        StudentResponseDao dto = StudentMapper.toDTO(student, profile);
+        dto.setAgreement(termsService.latest(studentId));
+        return new StudentDetailResponse(dto, AttendanceSummaryDto.of(score));
     }
 
     @Transactional
@@ -147,7 +152,7 @@ public class StudentLifeCycleService {
         }
         CohortGroupService.Placement placement =
                 CohortGroupService.resolvePlacement(student.getCohort(), request.getGroupId(), request.getTrackId());
-        student.setGroup(placement.group());
+        student.moveToGroup(placement.group(), LocalDate.now(clock));
         student.setTrack(placement.track());
         Student saved = repository.save(student);
         syncPublisher.studentChanged(saved);
@@ -171,6 +176,9 @@ public class StudentLifeCycleService {
         Student student = findStudent(studentId);
         requireWritable(student);
         StudentProfile profile = profileService.save(student, request);
+        if (student.getUser() != null) {
+            student.getUser().setFullName(student.getFullName());
+        }
         log.info("Student {} updated by admin", studentId);
         return StudentMapper.toDTO(repository.save(student), profile);
     }

@@ -6,6 +6,7 @@ import com.shecancode.attendence.registration.Exception.EmailDeliveryException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
@@ -16,9 +17,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 
 @Slf4j
@@ -35,8 +37,7 @@ public class EmailService {
     private final String fromName;
     private final String apiKey;
 
-    private static final DateTimeFormatter EXPIRY_FMT =
-            DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm 'UTC'").withZone(ZoneOffset.UTC);
+    private final DateTimeFormatter expiryFormat;
 
     public EmailService(
             ObjectMapper objectMapper,
@@ -44,8 +45,13 @@ public class EmailService {
             @Value("${app.name}") String appName,
             @Value("${app.mail.from-address}") String fromAddress,
             @Value("${app.mail.from-name}") String fromName,
-            @Value("${app.mail.brevo-api-key}") String apiKey
+            @Value("${app.mail.brevo-api-key}") String apiKey,
+            @Value("${app.attendance.timezone}") ZoneId zone
     ) {
+        // "28 December 2026 at 6:00 PM (Kigali)"
+        String place = zone.getId().substring(zone.getId().lastIndexOf('/') + 1).replace('_', ' ');
+        this.expiryFormat = DateTimeFormatter
+                .ofPattern("d MMMM yyyy 'at' h:mm a '(" + place + ")'", Locale.ENGLISH).withZone(zone);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
@@ -65,10 +71,10 @@ public class EmailService {
         ctx.setVariable("programName", programName);
         ctx.setVariable("cohortNumber", cohortNumber);
         ctx.setVariable("activationUrl", activationUrl);
-        ctx.setVariable("expiresAt", EXPIRY_FMT.format(expiresAt));
+        ctx.setVariable("expiresAt", expiryFormat.format(expiresAt));
 
         String html = templateEngine.process("email/student-invitation", ctx);
-        send(toEmail, "Activate your " + appName + " student account", html);
+        send(toEmail, "Activate your " + appName + " account", html);
     }
 
     public void sendTrainerInvitation(String toEmail, String fullName,
@@ -78,7 +84,7 @@ public class EmailService {
         ctx.setVariable("email", toEmail);
         ctx.setVariable("fullName", fullName);
         ctx.setVariable("activationUrl", activationUrl);
-        ctx.setVariable("expiresAt", EXPIRY_FMT.format(expiresAt));
+        ctx.setVariable("expiresAt", expiryFormat.format(expiresAt));
 
         String html = templateEngine.process("email/trainer-invitation", ctx);
         send(toEmail, "Activate your " + appName + " trainer account", html);
@@ -91,18 +97,19 @@ public class EmailService {
         ctx.setVariable("email", toEmail);
         ctx.setVariable("fullName", fullName);
         ctx.setVariable("activationUrl", activationUrl);
-        ctx.setVariable("expiresAt", EXPIRY_FMT.format(expiresAt));
+        ctx.setVariable("expiresAt", expiryFormat.format(expiresAt));
 
         String html = templateEngine.process("email/finance-invitation", ctx);
         send(toEmail, "Activate your " + appName + " finance account", html);
     }
 
-    public void sendPasswordReset(String toEmail, String resetUrl, Instant expiresAt) {
+    public void sendPasswordReset(String toEmail, String fullName, String resetUrl, Instant expiresAt) {
         Context ctx = new Context();
         ctx.setVariable("appName", appName);
         ctx.setVariable("email", toEmail);
+        ctx.setVariable("name", fullName == null || fullName.isBlank() ? toEmail : fullName);
         ctx.setVariable("resetUrl", resetUrl);
-        ctx.setVariable("expiresAt", EXPIRY_FMT.format(expiresAt));
+        ctx.setVariable("expiresAt", expiryFormat.format(expiresAt));
 
         String html = templateEngine.process("email/password-reset", ctx);
         send(toEmail, "Reset your " + appName + " password", html);
@@ -118,7 +125,7 @@ public class EmailService {
         ctx.setVariable("reasons", reasons);
 
         String html = templateEngine.process("email/attendance-alert-student", ctx);
-        send(toEmail, "Your attendance in " + programName + " needs attention", html);
+        send(toEmail, "About your attendance in " + programName, html);
     }
 
     public void sendAbsenceAlertToTrainer(String toEmail, String trainerName, String studentName,
@@ -132,10 +139,21 @@ public class EmailService {
         ctx.setVariable("reasons", reasons);
 
         String html = templateEngine.process("email/attendance-alert-trainer", ctx);
-        send(toEmail, "Attendance alert: " + studentName + " (" + cohortNumber + ")", html);
+        send(toEmail, "Attendance follow-up: " + studentName + ", " + cohortNumber, html);
     }
 
-    private void send(String toEmail, String subject, String htmlBody) {
+    /** The same message without the design, for readers and spam filters that want plain text. */
+    static String plainText(String html) {
+        return HtmlUtils.htmlUnescape(html
+                        .replaceAll("(?s)<!--.*?-->|<head>.*?</head>", "")
+                        .replaceAll("\\s+", " ")
+                        .replaceAll("<li[^>]*>", "- ")
+                        .replaceAll("(?i)<br ?/?>|</(p|h1|li|ul|tr)>", "\n")
+                        .replaceAll("<[^>]+>", ""))
+                .replaceAll("[ \u00a0]*\n[ \u00a0]*", "\n").replaceAll("\n{2,}", "\n\n").strip();
+    }
+
+    void send(String toEmail, String subject, String htmlBody) {
         ObjectNode payload = objectMapper.createObjectNode();
         ObjectNode sender = payload.putObject("sender");
         sender.put("email", fromAddress);
@@ -143,6 +161,7 @@ public class EmailService {
         payload.putArray("to").addObject().put("email", toEmail);
         payload.put("subject", subject);
         payload.put("htmlContent", htmlBody);
+        payload.put("textContent", plainText(htmlBody));
 
         HttpRequest request;
         try {

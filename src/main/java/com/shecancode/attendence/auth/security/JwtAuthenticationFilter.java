@@ -53,7 +53,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
                 log.debug("Loaded user details for {}: {}", username, userDetails.getAuthorities());
 
-                if (jwtService.isTokenValid(jwt, userDetails)) {
+                // A deactivated account loses access at once, not when its token runs out.
+                if (userDetails.isEnabled() && jwtService.isTokenValid(jwt, userDetails)) {
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(
                                     userDetails,

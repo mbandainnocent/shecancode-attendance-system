@@ -10,6 +10,11 @@ import com.shecancode.attendence.registration.Model.TrainerCohortAssignment;
 import com.shecancode.attendence.registration.Repository.CohortRepository;
 import com.shecancode.attendence.registration.Repository.TrainerCohortAssignmentRepository;
 import com.shecancode.attendence.registration.dao.TrainerAssignmentResponse;
+import com.shecancode.attendence.registration.Enum.Status;
+import com.shecancode.attendence.registration.Mapper.CohortMapper;
+import com.shecancode.attendence.registration.Repository.StudentRepository;
+import com.shecancode.attendence.registration.dao.CohortResponseDao;
+import com.shecancode.attendence.registration.dao.TrainerCohortResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,12 +26,15 @@ public class TrainerCohortAssignmentService {
     private final CohortRepository cohortRepository;
     private final UserRepository userRepository;
     private final TrainerCohortAssignmentRepository assignmentRepository;
+    private final StudentRepository studentRepository;
 
     public TrainerCohortAssignmentService(CohortRepository cohortRepository, UserRepository userRepository,
-                                          TrainerCohortAssignmentRepository assignmentRepository) {
+                                          TrainerCohortAssignmentRepository assignmentRepository,
+                                          StudentRepository studentRepository) {
         this.cohortRepository = cohortRepository;
         this.userRepository = userRepository;
         this.assignmentRepository = assignmentRepository;
+        this.studentRepository = studentRepository;
     }
 
     @Transactional(readOnly = true)
@@ -64,6 +72,19 @@ public class TrainerCohortAssignmentService {
     @Transactional(readOnly = true)
     public boolean hasAccess(UUID trainerId, UUID cohortId) {
         return assignmentRepository.existsByTrainer_IdAndCohort_Id(trainerId, cohortId);
+    }
+
+    /** Every cohort the trainer is assigned to, with what they need to work with it. */
+    @Transactional(readOnly = true)
+    public List<TrainerCohortResponse> cohortsOf(UUID trainerId) {
+        userRepository.findById(trainerId).filter(u -> u.getRole() == Role.TRAINER)
+                .orElseThrow(() -> new ResourceNotFoundException("Trainer account was not found: " + trainerId));
+        return assignmentRepository.findByTrainerIdWithCohort(trainerId).stream().map(a -> {
+            CohortResponseDao cohort = CohortMapper.toCohortResponseDao(a.getCohort());
+            cohort.setParticipantCount(studentRepository.countByCohort_IdAndStatusAndDeletedAtIsNull(
+                    a.getCohort().getId(), Status.ACTIVE));
+            return new TrainerCohortResponse(a.getAssignedAt(), cohort);
+        }).toList();
     }
 
     private Cohort requireCohort(UUID cohortId) {

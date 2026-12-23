@@ -67,7 +67,7 @@ class LifecycleRulesTest {
         cohortService = new CohortService(cohortRepository, programRepository, studentRepository, syncPublisher,
                 mock(com.shecancode.attendence.Attendence.Repo.AttendanceSessionRepository.class), alertRepository, clock);
         studentService = new StudentLifeCycleService(studentRepository, userRepository, profileRepository,
-                profileService, scoreService, syncPublisher, alertRepository, clock);
+                profileService, scoreService, syncPublisher, alertRepository, mock(TermsService.class), clock);
 
         program = Program.builder().id(UUID.randomUUID()).programName("Backend").build();
         cohort = Cohort.builder().id(UUID.randomUUID()).cohortNumber("C1").program(program)

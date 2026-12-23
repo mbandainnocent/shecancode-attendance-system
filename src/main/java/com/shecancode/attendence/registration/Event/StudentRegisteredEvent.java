@@ -6,7 +6,9 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
+import com.shecancode.attendence.registration.Model.GroupMove;
 
 /**
  * Emitted when an administrator creates a student enrolment, and again whenever data the
@@ -42,6 +44,8 @@ public class StudentRegisteredEvent {
     private String stipendCurrency;
     private UUID groupId;
     private String groupName;
+    // Groups they were in before, oldest first; empty for a student who never moved.
+    private List<GroupMove> groupMoves;
     private UUID trackId;
     private String trackName;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")

@@ -4,6 +4,7 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: shecancode-postgres
+    mem_limit: 256m
     ports:
       # host 5433 -> container 5432 (host 5432 is taken by a local PostgreSQL 16 install)
       - "127.0.0.1:5433:5432"
@@ -22,55 +23,48 @@ services:
       timeout: 5s
       retries: 5
 
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.4.0
-    container_name: shecancode-zookeeper
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-    networks:
-      - shecancode-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
+  # One Kafka broker that is its own controller, so there is no ZooKeeper to run.
   kafka:
-    image: confluentinc/cp-kafka:7.4.0
+    image: apache/kafka:3.9.1
     container_name: shecancode-kafka
     ports:
       - "127.0.0.1:9092:9092"
-    depends_on:
-      zookeeper:
-        condition: service_healthy
     environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: shecancode-zookeeper:2181
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
 
       # Two listeners: internal (docker) + external (your machine)
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://localhost:9093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://shecancode-kafka:29092,PLAINTEXT_HOST://localhost:9092
 
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
 
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    mem_limit: 640m
     networks:
       - shecancode-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:29092"]
-      interval: 10s
-      timeout: 10s
-      retries: 10
+      test: ["CMD-SHELL", "nc -z localhost 29092"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   attendance-app:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: shecancode-attendance-app
+    mem_limit: ${APP_MEMORY:-512m}
     ports:
       - "127.0.0.1:8085:8081"
     depends_on:
@@ -79,6 +73,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      JAVA_OPTS: ${APP_JAVA_OPTS:--Xmx256m -XX:+UseSerialGC}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-shecancode}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-password}
@@ -100,6 +95,7 @@ services:
 
 volumes:
   pgdata:
+  kafka-data:
 
 networks:
   shecancode-network:

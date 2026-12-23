@@ -90,6 +90,34 @@ class AttendanceScoreServiceTest {
     }
 
     @Test
+    void aStudentWhoChangedGroupAnswersForEachGroupOnlyWhileInIt() {
+        Student a = student(groupA), b = student(groupB), moved = student(groupA);
+        for (int d = 0; d < 5; d++) {
+            record(a, MON1.plusDays(d), PRESENT);
+            record(b, MON1.plusDays(d), PRESENT);
+            record(b, MON2.plusDays(d), PRESENT);
+        }
+        // In group A in week 1 (Friday unmarked), in B from the Monday of week 2 (that Friday unmarked).
+        for (int d = 0; d < 4; d++) record(moved, MON1.plusDays(d), PRESENT);
+        moved.moveToGroup(groupB, MON2);
+        for (int d = 0; d < 4; d++) record(moved, MON2.plusDays(d), PRESENT);
+
+        AttendanceScore score = scoreAll(a, b, moved).get(moved.getId());
+
+        assertEquals(10, score.classDays());
+        assertEquals(2, score.unmarked());
+    }
+
+    @Test
+    void movingBackTheSameDayLeavesNoTrace() {
+        Student s = student(groupA);
+        s.moveToGroup(groupB, MON2);
+        s.moveToGroup(groupA, MON2);
+        assertTrue(s.getGroupMoves().isEmpty());
+        assertSame(groupA, s.getGroup());
+    }
+
+    @Test
     void studentWhoJoinedInWeek2IsNotPenalisedForWeek1() {
         Student early = student(groupA);
         Student late = student(groupA);

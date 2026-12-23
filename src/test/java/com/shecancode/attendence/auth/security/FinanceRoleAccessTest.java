@@ -68,6 +68,7 @@ class FinanceRoleAccessTest {
     @MockBean private FinanceUserService financeUserService;
     @MockBean private TrainerCohortAssignmentService trainerCohortAssignmentService;
     @MockBean private StudentDailyStipendService studentDailyStipendService;
+    @MockBean private com.shecancode.attendence.registration.service.TermsService termsService;
 
     @Test
     @WithMockUser(roles = "FINANCE")
@@ -111,6 +112,10 @@ class FinanceRoleAccessTest {
                 post("/api/v1/programs").contentType(MediaType.APPLICATION_JSON).content(json),
                 post("/api/v1/trainers").contentType(MediaType.APPLICATION_JSON).content(json),
                 post("/api/v1/finance-users").contentType(MediaType.APPLICATION_JSON).content(json),
+                patch("/api/v1/users/" + UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).content(json),
+                post("/api/v1/students/me/terms").contentType(MediaType.APPLICATION_JSON).content(json),
+                get("/api/v1/trainers/me/cohorts"),
+                get("/api/v1/trainers/" + UUID.randomUUID() + "/cohorts"),
         }) {
             mockMvc.perform(request).andExpect(status().isForbidden());
         }

@@ -15,7 +15,7 @@ import java.util.*;
  * Scores students with {@link AttendanceRules}: the class days are the days the student's
  * group met (anyone in the group has a record), limited to the student's enrolment. A
  * student is never charged for another group's days, or for days before they joined or
- * after they left.
+ * after they left. One who changed group answers for each group's days while they were in it.
  */
 @Service
 public class AttendanceScoreService {
@@ -49,8 +49,8 @@ public class AttendanceScoreService {
         for (Attendance a : attendanceRepository.findHistory(student.getId(), student.getProgram().getId())) {
             records.put(a.getAttendanceRecordedDate(), a.getAttendanceStatus());
         }
-        Collection<LocalDate> groupDays = student.getGroup() == null
-                ? List.of() : attendanceRepository.findClassDaysByGroup(student.getGroup().getId());
+        Collection<LocalDate> groupDays = GroupClassDays.of(groupId(student), student.getGroupMoves(),
+                attendanceRepository::findClassDaysByGroup).keySet();
         return score(student, groupDays, records);
     }
 
@@ -66,8 +66,8 @@ public class AttendanceScoreService {
 
         Map<UUID, AttendanceScore> scores = new HashMap<>();
         for (Student student : students) {
-            Collection<LocalDate> days = student.getGroup() == null
-                    ? Set.of() : groupDays.getOrDefault(student.getGroup().getId(), Set.of());
+            Collection<LocalDate> days = GroupClassDays.of(groupId(student), student.getGroupMoves(),
+                    group -> groupDays.getOrDefault(group, Set.of())).keySet();
             scores.put(student.getId(), score(student, days, records.getOrDefault(student.getId(), Map.of())));
         }
         return scores;
@@ -90,6 +90,10 @@ public class AttendanceScoreService {
             if (enrolment.contains(day)) enrolled.put(day, status);
         });
         return AttendanceScore.of(days, enrolled);
+    }
+
+    private static UUID groupId(Student student) {
+        return student.getGroup() == null ? null : student.getGroup().getId();
     }
 
     private static LocalDate later(LocalDate a, LocalDate b) {

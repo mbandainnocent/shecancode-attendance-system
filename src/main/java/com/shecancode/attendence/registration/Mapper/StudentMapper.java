@@ -1,5 +1,6 @@
 package com.shecancode.attendence.registration.Mapper;
 
+import com.shecancode.attendence.auth.model.AppUser;
 import com.shecancode.attendence.registration.Enum.Status;
 import com.shecancode.attendence.registration.Model.Cohort;
 import com.shecancode.attendence.registration.Model.Program;
@@ -19,8 +20,16 @@ public class StudentMapper {
 
         Program program = student.getProgram();
         Cohort cohort = student.getCohort();
+        AppUser user = student.getUser();
         return  StudentResponseDao.builder()
                .studentId(student.getId())
+                .userId(user != null ? user.getId() : null)
+                .accountStatus(user != null ? user.getAccountStatus() : null)
+                .onboardingCompleted(user != null && user.getAccountStatus() != null
+                        ? user.isOnboardingCompleted()
+                        // Older records without an account state: only finishing the profile ends PENDING.
+                        : student.getStatus() != null && student.getStatus() != Status.PENDING)
+                .bio(user != null ? user.getBio() : null)
                 .studentFirstName(student.getStudentFirstName())
                 .studentLastName(student.getStudentLastName())
                 .phoneNumber(student.getPhoneNumber())
@@ -43,8 +52,8 @@ public class StudentMapper {
                 .trackName(student.getTrack() != null ? student.getTrack().getName() : null)
                 .enrolledOn(student.getEnrolledOn())
                 .leftOn(student.getLeftOn())
-                .profilePictureUrl(student.getUser() != null ? student.getUser().getProfilePictureUrl() : null)
-                .accountCreatedAt(student.getUser() != null ? student.getUser().getCreatedAt() : null)
+                .profilePictureUrl(user != null ? user.getProfilePictureUrl() : null)
+                .accountCreatedAt(user != null ? user.getCreatedAt() : null)
                 .build();
     }
 

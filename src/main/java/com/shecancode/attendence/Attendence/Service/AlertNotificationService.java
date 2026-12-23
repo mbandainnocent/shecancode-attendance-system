@@ -14,8 +14,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -74,8 +76,10 @@ public class AlertNotificationService {
         }
     }
 
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH);
+
     private static String describe(AttendanceAlert alert) {
         String when = alert.getAlertType() == AlertType.CONSECUTIVE_ABSENCES ? "in a row" : "in total";
-        return alert.getAbsenceCount() + " absences " + when + " (as of " + alert.getTriggeredOnDate() + ")";
+        return alert.getAbsenceCount() + " absences " + when + ", up to " + DAY.format(alert.getTriggeredOnDate());
     }
 }

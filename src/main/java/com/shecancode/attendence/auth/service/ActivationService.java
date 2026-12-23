@@ -114,6 +114,13 @@ public class ActivationService {
                 token.getExpiresAt()));
     }
 
+    /** A disabled account that already has a password was deactivated by an admin: only an admin restores it. */
+    private static void requireInvited(AppUser user) {
+        if (user.getPassword() != null) {
+            throw new ActivationTokenException("This account has been deactivated. Please contact an admin.");
+        }
+    }
+
     private static boolean deliver(AppUser user, Runnable send) {
         try {
             send.run();
@@ -147,6 +154,8 @@ public class ActivationService {
             throw new AccountAlreadyActivatedException("This account is already activated.");
         }
 
+        requireInvited(user);
+
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setEnabled(true);
         // Students still have a profile to complete; trainers/admins go straight to active.
@@ -172,6 +181,8 @@ public class ActivationService {
         if (user.isEnabled()) {
             throw new AccountAlreadyActivatedException("This account is already activated.");
         }
+
+        requireInvited(user);
 
         tokenRepository.findFirstByUserOrderByCreatedAtDesc(user).ifPresent(last -> {
             long secondsSince = ChronoUnit.SECONDS.between(last.getCreatedAt(), Instant.now());

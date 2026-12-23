@@ -69,7 +69,6 @@ public class UnmarkedAttendanceService {
                 .findByCohort_IdAndDeletedAtIsNullOrderByStudentFirstNameAscStudentLastNameAsc(cohortId).stream()
                 .filter(s -> s.getStatus() == Status.PENDING || s.getStatus() == Status.ACTIVE)
                 .filter(s -> s.getGroup() != null)
-                .filter(s -> onlyGroup == null || s.getGroup().getId().equals(onlyGroup))
                 .toList();
 
         Map<UUID, Set<LocalDate>> groupDays = new HashMap<>();
@@ -93,20 +92,25 @@ public class UnmarkedAttendanceService {
             }
         }
 
+        Map<UUID, String> groupNames = new HashMap<>();
+        cohort.getGroups().forEach(g -> groupNames.put(g.getId(), g.getName()));
         List<UnmarkedDay> unmarked = new ArrayList<>();
         for (Student student : students) {
-            CohortGroup group = student.getGroup();
             AttendanceScoreService.Enrolment enrolment = AttendanceScoreService.enrolment(student);
-            List<LocalDate> days = groupDays.getOrDefault(group.getId(), Set.of()).stream()
-                    .filter(enrolment::contains).toList();
+            // A student who changed group is listed under the group they were in on the day.
+            SortedMap<LocalDate, UUID> groupOf = GroupClassDays.of(student.getGroup().getId(),
+                    student.getGroupMoves(), id -> groupDays.getOrDefault(id, Set.of()));
+            List<LocalDate> days = groupOf.keySet().stream().filter(enrolment::contains).toList();
             Map<LocalDate, AttendanceStatus> own = records.getOrDefault(student.getId(), Map.of());
             for (LocalDate day : AttendanceRules.tally(days, own).unmarkedDates()) {
+                UUID dayGroup = groupOf.get(day);
+                if (onlyGroup != null && !onlyGroup.equals(dayGroup)) continue;
                 unmarked.add(new UnmarkedDay(student.getId(), AttendanceMapper.studentName(student),
                         AttendanceMapper.profilePictureUrl(student),
-                        group.getId(), group.getName(),
+                        dayGroup, groupNames.getOrDefault(dayGroup, ""),
                         student.getTrack() == null ? null : student.getTrack().getId(),
                         student.getTrack() == null ? null : student.getTrack().getName(),
-                        day, trainers.get(group.getId() + "|" + day)));
+                        day, trainers.get(dayGroup + "|" + day)));
             }
         }
         unmarked.sort(Comparator.comparing(UnmarkedDay::date).thenComparing(UnmarkedDay::groupName)
