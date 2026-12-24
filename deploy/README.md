@@ -1,9 +1,6 @@
 # Deployment files
 
-Production runs on DigitalOcean App Platform. Setup, every setting, Jenkins and troubleshooting
-are in [`DIGITALOCEAN-DEPLOY-GUIDE.md`](../DIGITALOCEAN-DEPLOY-GUIDE.md).
+Production runs on one DigitalOcean Droplet. Setup, every setting, the deploy order and troubleshooting are in [`DEPLOYMENT.md`](../DEPLOYMENT.md).
 
-- `deploy-do.sh` is run by Jenkins after every check has passed. It pushes the tested image to the
-  Container Registry, points the App Platform app at it and checks it is healthy.
-- `deploy-remote.sh` and `docker-compose.prod.yml` are for the earlier single-server (EC2) setup in
-  [`DEPLOYMENT.md`](../DEPLOYMENT.md). Jenkins no longer uses them.
+- `deploy-remote.sh` runs on the server: backup, build, start, health check, rollback.
+- `docker-compose.prod.yml` holds the production overrides.
