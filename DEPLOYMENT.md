@@ -18,7 +18,7 @@ Browser ── HTTPS ──> Website (nginx) ── /api ───────�
 The browser only talks to the website. Attendance owns Kafka and the Docker network, and sends students and
 attendance to stipend through Kafka.
 
-**The order to work in:** 1 Droplet, 2 settings, 3 Jenkins, 4 deploy (4b when moving from AWS), 5 check.
+**The order to work in:** 1 Droplet, 2 settings, 3 Jenkins, 4 deploy, 5 check.
 Do each part once.
 
 **Cost:** about **$28.80 a month**: the 4 GB Droplet ($24.00) plus weekly backups ($4.80). The reserved IP is
@@ -118,8 +118,7 @@ Caddy gets and renews the certificates itself. Until the first deploy both addre
 
 ## 2. Configure
 
-Create each `.env` on the server, never in git, then `chmod 600 .env`. When moving from AWS, copy the two `.env`
-files from the old server instead (see [4b](#4b-moving-from-aws)) and only change what is different.
+Create each `.env` on the server, never in git, then `chmod 600 .env`.
 
 **`~/shecancode-attendance-system/.env`**
 
@@ -222,7 +221,6 @@ publicUrl    : 'https://attendance-203-0-113-10.sslip.io/actuator/health',   // 
 ```
 
 Leave `publicUrl` empty until HTTPS answers. Merge attendance first and let its deploy finish, then stipend.
-If an AWS Jenkins job still deploys these repositories, switch it off first, so that one push does not deploy twice.
 
 ### 3.5 What each run does
 
@@ -249,61 +247,10 @@ docker exec shecancode-postgres psql -U postgres -d shecancode \
   -c "update app_user set password='$HASH', enabled=true where username='admin@shecancode.org'"
 ```
 
-## 4b. Moving from AWS
+## 4b. Later: updating databases that already hold data
 
-Do this **instead of 4a**, before the first deploy to the Droplet: the deploy script only creates tables in a
-database that has none, so restored data is never touched. Pick a quiet time; nothing written on AWS after
-step 2 is moved.
-
-1. **Freeze AWS.** Switch off the AWS Jenkins job (or empty `host` in its `Jenkinsfile`s), then on the AWS server
-   stop both apps so that nothing writes any more:
-   ```sh
-   cd ~/backend/shecancode-attendance-system && docker compose stop attendance-app
-   cd ~/backend/Stipend-Service && docker compose stop stipend-app
-   ```
-   (Use the folders the AWS server really has: `appDir` in the old `Jenkinsfile`s.)
-2. **Dump both databases on AWS:**
-   ```sh
-   docker exec shecancode-postgres pg_dump -Fc -U postgres shecancode > attendance.dump
-   docker exec stipend-postgres pg_dump -Fc -U stipend_app stipenddb > stipend.dump
-   ```
-3. **Copy the dumps and both `.env` files to the Droplet**, through your own machine (it has both keys):
-   ```sh
-   scp -i shecancode-api.pem ec2-user@<aws-ip>:'attendance.dump stipend.dump' .
-   scp -i shecancode-api.pem ec2-user@<aws-ip>:backend/shecancode-attendance-system/.env attendance.env
-   scp -i shecancode-api.pem ec2-user@<aws-ip>:backend/Stipend-Service/.env stipend.env
-   scp -i ~/.ssh/igire_do attendance.dump stipend.dump deploy@203.0.113.10:
-   scp -i ~/.ssh/igire_do attendance.env deploy@203.0.113.10:shecancode-attendance-system/.env
-   scp -i ~/.ssh/igire_do stipend.env deploy@203.0.113.10:Stipend-Service/.env
-   ```
-   Keep `APP_JWT_SECRET` and the `POSTGRES_*` values as they are. Check the table in [2](#2-configure): the
-   `COMPOSE_FILE` must include `deploy/docker-compose.prod.yml`, and neither file may say `SQL_INIT_MODE=always`
-   or `SPRING_PROFILES_ACTIVE=dev`, or the deploy refuses to start. Then `chmod 600` both, and delete the copies on your own machine once everything works.
-4. **Restore on the Droplet**, attendance first (it creates the Docker network stipend joins):
-   ```sh
-   cd ~/shecancode-attendance-system && docker compose up -d --wait postgres
-   docker exec -i shecancode-postgres pg_restore -U postgres -d shecancode --no-owner < ~/attendance.dump
-   cd ~/Stipend-Service && docker compose up -d --wait postgres
-   docker exec -i stipend-postgres pg_restore -U stipend_app -d stipenddb --no-owner < ~/stipend.dump
-   ```
-   `pg_restore` may warn about objects that already exist; it must not end with `errors ignored on restore`
-   above zero for tables you care about. Check: `docker exec shecancode-postgres psql -U postgres -d shecancode -c 'select count(*) from app_user'`.
-5. **Deploy** with Jenkins ([3.4](#34-switch-deployment-on)): attendance, then stipend.
-6. **Fill Kafka.** Kafka starts empty on the Droplet; anything that was still queued on AWS is re-sent from the
-   databases. As an admin, call on the attendance API `POST /api/v1/admin/stipend-sync/students`, then
-   `POST /api/v1/admin/stipend-sync/attendance`.
-7. **Point the website at the Droplet:** change `SCC_API_UPSTREAM` and `SCC_STIPEND_UPSTREAM` (see [2](#2-configure)) and
-   redeploy the website. Then check [5](#5-check-it-works).
-8. **Keep AWS stopped, not deleted, for a week.** When nothing is missing, keep the two dumps somewhere safe and
-   terminate the EC2 instance and release its Elastic IP, which AWS charges for while it is unused.
-
-If the AWS data is older than the version with group moves, also follow [4c](#4c-updating-databases-that-already-hold-data)
-after step 4.
-
-## 4c. Updating databases that already hold data
-
-This applies to the version with group moves, stored agreements and account editing, wherever the
-databases are now. **Back both up first, and keep this order:**
+Not needed for the first deploy. Use it when a later release adds a migration for data that is already
+in production. The example is the release with group moves, stored agreements and account editing. **Back both up first, and keep this order:**
 
 | Step | What | Where |
 |---|---|---|
