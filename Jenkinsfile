@@ -7,12 +7,12 @@
 ENVIRONMENTS = [
   production: [
     branch       : 'main',
-    host         : '',        // the Droplet's reserved IP, e.g. '203.0.113.10'
+    host         : '146.190.179.92',        // the Droplet's reserved IP, e.g. '203.0.113.10'
     user         : 'deploy',
     sshCredential: 'igire-do-ssh',
     appDir       : '/home/deploy/shecancode-attendance-system',
     healthUrl    : 'http://127.0.0.1:8085/actuator/health',
-    publicUrl    : '',        // e.g. 'https://attendance-203-0-113-10.sslip.io/actuator/health'
+    publicUrl    : 'https://attendance-146-190-179-92.sslip.io/actuator/health',        // e.g. 'https://attendance-203-0-113-10.sslip.io/actuator/health'
   ],
 ]
 
